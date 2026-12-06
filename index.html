@@ -3,26 +3,50 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#2563eb">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <title>Моят отчет · Aroma</title>
+  <meta name="theme-color" content="#1A5A4D">
+  <title>Aroma · Седмичен отчет</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="app-header">
-    <h1>Моят отчет</h1>
-    <span class="brand">Aroma</span>
+    <div class="logo-container">
+      <div class="logo-box">a.</div>
+      <div class="logo-text">
+        <h1>Aroma</h1>
+        <span>СЕДМИЧЕН ОТЧЕТ</span>
+      </div>
+    </div>
+    <div class="badge">Само в телефона</div>
   </header>
 
   <main id="app"></main>
 
   <nav class="bottom-nav">
-    <button data-view="week" class="active"><span class="icon">📅</span><span>Седмица</span></button>
-    <button data-view="bills"><span class="icon">🧾</span><span>Сметки</span></button>
-    <button data-view="report"><span class="icon">📊</span><span>Z отчет</span></button>
+    <button data-view="week" class="active">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+      <span>Седмица</span>
+    </button>
+    <button data-view="records">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      <span>Записи</span>
+    </button>
+    <button data-view="bills">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M4 10h16M10 4v16"/></svg>
+      <span>Сметки</span>
+    </button>
+    <button data-view="reports">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4z"/><path d="M8 4v16M16 4v16"/></svg>
+      <span>Отчети</span>
+    </button>
+    <button data-view="more">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+      <span>Още</span>
+    </button>
   </nav>
 
   <div id="modal" class="modal hidden"></div>
