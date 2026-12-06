@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Моят отчет · Aroma</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1>Моят отчет</h1>
+    <span class="brand">Aroma</span>
+  </header>
+
+  <main id="app"></main>
+
+  <nav class="bottom-nav">
+    <button data-view="week" class="active"><span class="icon">📅</span><span>Седмица</span></button>
+    <button data-view="bills"><span class="icon">🧾</span><span>Сметки</span></button>
+    <button data-view="report"><span class="icon">📊</span><span>Z отчет</span></button>
+  </nav>
+
+  <div id="modal" class="modal hidden"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
