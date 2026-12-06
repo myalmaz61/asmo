@@ -110,11 +110,70 @@ function renderWeekView() {
       <div class="value">${fmtGBP(s.net)}</div>
       <div class="desc">Приходи минус разходи, включително месечния дял</div>
     </div>
+    <div class="quick-actions">
+      <button class="btn-quick primary" data-action="open-day" data-date="${ymd(new Date())}" data-type="income">+ Приход</button>
+      <button class="btn-quick secondary" data-action="open-day" data-date="${ymd(new Date())}" data-type="expense">+ Разход</button>
+    </div>
     <div class="details-toggle" data-action="toggle-details">Виж подробности <span>${showDetails ? '▲' : '▼'}</span></div>
     <div class="details-content ${showDetails ? 'open' : ''}">
       <h3 style="margin-top:0;">Разбивка по дни</h3>
       ${daysHtml}
     </div>`;
+}
+
+function renderBillsView() {
+  const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
+  let options = '';
+  for (let i = -3; i <= 3; i++) {
+    const d = new Date(y, m + i, 1);
+    options += `<option value="${monthKey(d.getFullYear(), d.getMonth())}" ${d.getMonth()===m ? 'selected' : ''}>${MONTHS[d.getMonth()].charAt(0).toUpperCase() + MONTHS[d.getMonth()].slice(1)} ${d.getFullYear()}</option>`;
+  }
+
+  let listHtml = '';
+  if (!state.bills.length) listHtml = '<div class="empty">Няма добавени сметки</div>';
+  else {
+    state.bills.forEach(b => {
+      const isActual = b.actuals && b.actuals[monthKey(y, m)] != null;
+      listHtml += `
+        <div class="bill-card">
+          <div class="bill-top">
+            <span>${escapeHtml(b.name)}</span>
+            <span>${fmtGBP(billAmountForMonth(b, y, m))}</span>
+          </div>
+          <div class="bill-sub">
+            ${isActual ? 'Реална сума' : 'Прогноза'} · от ${monthKey(y, m)}
+          </div>
+          <div class="bill-actions">
+            <button class="btn-sm edit" data-action="edit-bill" data-id="${b.id}">Редакция</button>
+            <button class="btn-sm del" data-action="delete-bill" data-id="${b.id}">Изтрий</button>
+          </div>
+        </div>`;
+    });
+  }
+  const total = state.bills.reduce((s, b) => s + billAmountForMonth(b, y, m), 0);
+
+  return `
+    <div class="section-title">РАЗПРЕДЕЛЕНИ РАЗХОДИ</div>
+    <div class="page-title">Месечни сметки</div>
+    <p class="sub-desc">
+      Наем, ток, вода, счетоводство, заплати и HMRC се разпределят по календарни дни. Понеделник е неработен.
+    </p>
+
+    <select class="month-select" data-action="change-month">
+      ${options}
+    </select>
+
+    <div class="bills-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <h3 style="margin:0; font-size:16px;">Сметки за месеца</h3>
+      <button style="background:var(--card); border:1px solid var(--border); padding:8px 16px; border-radius:20px; font-weight:600; font-size:13px; color:var(--primary);" data-action="add-bill">+ Добави сметка</button>
+    </div>
+
+    <div class="bills-total">
+      <span>Общо за ${MONTHS[m]} ${y} г.</span>
+      <span>${fmtGBP(total)}</span>
+    </div>
+
+    ${listHtml}`;
 }
 
 function renderRecordsView() {
@@ -201,7 +260,7 @@ function renderMoreView() {
       <div class="bill-top">Архив и възстановяване</div>
       <div class="bill-sub">Данните се пазят само на телефона. Направи си архив преди да преинсталираш приложението.</div>
       <button class="btn-quick primary" style="width:100%; margin-bottom:12px;" onclick="exportData()">Изтегли пълен JSON архив</button>
-      <div style="text-align:center; color:var(--muted); font-size:12px;">Версия 3.0 · Aroma</div>
+      <div style="text-align:center; color:var(--muted); font-size:12px;">Версия 3.1 · Aroma</div>
     </div>
   `;
 }
@@ -226,9 +285,34 @@ function openTurnover(dateStr) {
   renderModal();
 }
 
+function openBillModal(id) {
+  const bill = state.bills.find(b => b.id === id);
+  if (!bill) return;
+  const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
+  const currentAmount = billAmountForMonth(bill, y, m);
+  
+  const mEl = document.getElementById('modal');
+  mEl.classList.remove('hidden');
+  mEl.innerHTML = `
+    <div class="modal-backdrop" data-action="close-modal"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>Редакция на сметка</h2>
+        <button class="btn-close" data-action="close-modal">✕</button>
+      </div>
+      <form id="edit-bill-form" class="tx-form" data-id="${id}">
+        <label style="font-size:13px; font-weight:600;">Име на сметката</label>
+        <input type="text" name="name" value="${escapeHtml(bill.name)}" required>
+        <label style="font-size:13px; font-weight:600;">Сума за ${MONTHS[m]} (£)</label>
+        <input type="number" step="0.01" min="0" name="amount" value="${currentAmount}" required>
+        <button type="submit" class="btn-submit">Запази</button>
+      </form>
+    </div>`;
+}
+
 function renderModal() {
-  const m = document.getElementById('modal');
-  m.classList.remove('hidden');
+  const mEl = document.getElementById('modal');
+  mEl.classList.remove('hidden');
   const d = parseDate(modalState.date);
   
   if (modalState.view === 'turnover') {
@@ -236,7 +320,7 @@ function renderModal() {
     const cashTx = state.transactions.find(t => t.date === dateStr && t.isTurnover && t.category === 'В брой');
     const cardTx = state.transactions.find(t => t.date === dateStr && t.isTurnover && t.category === 'Карта');
     
-    m.innerHTML = `
+    mEl.innerHTML = `
       <div class="modal-backdrop" data-action="close-modal"></div>
       <div class="modal-sheet">
         <div class="modal-header">
@@ -255,12 +339,11 @@ function renderModal() {
     return;
   }
 
-  // Standard TX modal
   const dateLabel = `${DAYS_FULL[d.getDay()].toUpperCase()}, ${d.getDate()} ${MONTHS[d.getMonth()]}`;
   let editTx = modalState.editId ? state.transactions.find(t => t.id === modalState.editId) : null;
   if (editTx) modalState.type = editTx.type;
 
-  m.innerHTML = `
+  mEl.innerHTML = `
     <div class="modal-backdrop" data-action="close-modal"></div>
     <div class="modal-sheet">
       <div class="modal-header">
@@ -309,6 +392,19 @@ document.addEventListener('click', e => {
   }
   else if (action === 'close-modal') { closeModal(); }
   else if (action === 'toggle-details') { showDetails = !showDetails; render(); }
+  else if (action === 'add-bill') {
+    state.bills.push({ id: Date.now().toString(), name: 'Нова сметка', forecast: 0, actuals: {} });
+    saveState(); render();
+  }
+  else if (action === 'delete-bill') {
+    if (confirm('Изтрий сметката?')) {
+      state.bills = state.bills.filter(b => b.id !== btn.dataset.id);
+      saveState(); render();
+    }
+  }
+  else if (action === 'edit-bill') {
+    openBillModal(btn.dataset.id);
+  }
   else if (action === 'delete-tx') {
     if (confirm('Изтрий записа?')) {
       state.transactions = state.transactions.filter(t => t.id !== btn.dataset.id);
@@ -317,16 +413,41 @@ document.addEventListener('click', e => {
   }
 });
 
+document.addEventListener('change', e => {
+  if (e.target.dataset.action === 'change-month') {
+    const [y, m] = e.target.value.split('-');
+    currentMonthStart = new Date(parseInt(y), parseInt(m)-1, 1);
+    render();
+  }
+});
+
 document.addEventListener('submit', e => {
   e.preventDefault();
   
+  if (e.target.id === 'edit-bill-form') {
+    const fd = new FormData(e.target);
+    const id = e.target.dataset.id;
+    const bill = state.bills.find(b => b.id === id);
+    if (bill) {
+      bill.name = fd.get('name').trim() || 'Без име';
+      const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
+      if (!bill.actuals) bill.actuals = {};
+      const val = parseFloat(fd.get('amount'));
+      if (val === 0 && !bill.forecast) bill.forecast = 0; // fallback
+      bill.actuals[monthKey(y, m)] = val;
+      saveState();
+      closeModal();
+      render();
+    }
+    return;
+  }
+
   if (e.target.id === 'turnover-form') {
     const fd = new FormData(e.target);
     const cash = parseFloat(fd.get('cash')) || 0;
     const card = parseFloat(fd.get('card')) || 0;
     const dateStr = modalState.date;
 
-    // Remove old turnover for this date
     state.transactions = state.transactions.filter(t => !(t.date === dateStr && t.isTurnover));
 
     if (cash > 0) {
@@ -338,9 +459,10 @@ document.addEventListener('submit', e => {
     saveState();
     closeModal();
     render();
+    return;
   }
   
-  else if (e.target.id === 'add-tx-form') {
+  if (e.target.id === 'add-tx-form') {
     const fd = new FormData(e.target);
     const amount = parseFloat(fd.get('amount'));
     const category = (fd.get('category') || '').trim();
