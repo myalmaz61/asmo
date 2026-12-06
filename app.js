@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'aroma-app-v3';
+const STORAGE_KEY = 'aroma-app-v4';
 const MONTHS = ['януари','февруари','март','април','май','юни','юли','август','септември','октомври','ноември','декември'];
 const DAYS_FULL = ['неделя','понеделник','вторник','сряда','четвъртък','петък','събота'];
 
@@ -134,18 +134,19 @@ function renderBillsView() {
   else {
     state.bills.forEach(b => {
       const isActual = b.actuals && b.actuals[monthKey(y, m)] != null;
+      const amountToShow = billAmountForMonth(b, y, m);
       listHtml += `
         <div class="bill-card">
           <div class="bill-top">
             <span>${escapeHtml(b.name)}</span>
-            <span>${fmtGBP(billAmountForMonth(b, y, m))}</span>
+            <span>${fmtGBP(amountToShow)}</span>
           </div>
           <div class="bill-sub">
-            ${isActual ? 'Реална сума' : 'Прогноза'} · от ${monthKey(y, m)}
+            ${isActual ? '<strong style="color:var(--primary);">Реална сума</strong>' : 'Прогноза (за всички месеци)'}
           </div>
           <div class="bill-actions">
-            <button class="btn-sm edit" data-action="edit-bill" data-id="${b.id}">Редакция</button>
-            <button class="btn-sm del" data-action="delete-bill" data-id="${b.id}">Изтрий</button>
+            <button class="btn-bill primary" data-action="edit-bill" data-id="${b.id}">Редакция / Потвърди</button>
+            <button class="btn-bill danger" data-action="delete-bill" data-id="${b.id}">Изтрий</button>
           </div>
         </div>`;
     });
@@ -156,7 +157,7 @@ function renderBillsView() {
     <div class="section-title">РАЗПРЕДЕЛЕНИ РАЗХОДИ</div>
     <div class="page-title">Месечни сметки</div>
     <p class="sub-desc">
-      Наем, ток, вода, счетоводство, заплати и HMRC се разпределят по календарни дни. Понеделник е неработен.
+      Въведи първоначална прогноза за всички месеци. Когато дойде фактурата, въведи "Реална сума" за конкретния месец.
     </p>
 
     <select class="month-select" data-action="change-month">
@@ -260,12 +261,11 @@ function renderMoreView() {
       <div class="bill-top">Архив и възстановяване</div>
       <div class="bill-sub">Данните се пазят само на телефона. Направи си архив преди да преинсталираш приложението.</div>
       <button class="btn-quick primary" style="width:100%; margin-bottom:12px;" onclick="exportData()">Изтегли пълен JSON архив</button>
-      <div style="text-align:center; color:var(--muted); font-size:12px;">Версия 3.1 · Aroma</div>
+      <div style="text-align:center; color:var(--muted); font-size:12px;">Версия 4.0 · Aroma</div>
     </div>
   `;
 }
 
-/* Global export function */
 window.exportData = function() {
   const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state));
   const dlAnchorElem = document.createElement('a');
@@ -289,7 +289,7 @@ function openBillModal(id) {
   const bill = state.bills.find(b => b.id === id);
   if (!bill) return;
   const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
-  const currentAmount = billAmountForMonth(bill, y, m);
+  const currentActual = (bill.actuals && bill.actuals[monthKey(y, m)] != null) ? bill.actuals[monthKey(y, m)] : '';
   
   const mEl = document.getElementById('modal');
   mEl.classList.remove('hidden');
@@ -297,14 +297,19 @@ function openBillModal(id) {
     <div class="modal-backdrop" data-action="close-modal"></div>
     <div class="modal-sheet">
       <div class="modal-header">
-        <h2>Редакция на сметка</h2>
+        <h2>Сметка: ${escapeHtml(bill.name)}</h2>
         <button class="btn-close" data-action="close-modal">✕</button>
       </div>
       <form id="edit-bill-form" class="tx-form" data-id="${id}">
         <label style="font-size:13px; font-weight:600;">Име на сметката</label>
         <input type="text" name="name" value="${escapeHtml(bill.name)}" required>
-        <label style="font-size:13px; font-weight:600;">Сума за ${MONTHS[m]} (£)</label>
-        <input type="number" step="0.01" min="0" name="amount" value="${currentAmount}" required>
+        
+        <label style="font-size:13px; font-weight:600; margin-top:8px;">Прогнозна сума за всеки месец (£)</label>
+        <input type="number" step="0.01" min="0" name="forecast" value="${bill.forecast || 0}" required>
+        
+        <label style="font-size:13px; font-weight:600; margin-top:8px;">Реална сума за ${MONTHS[m]} (£)</label>
+        <input type="number" step="0.01" min="0" name="actual" value="${currentActual}" placeholder="Остави празно, за да ползва прогнозата">
+        
         <button type="submit" class="btn-submit">Запази</button>
       </form>
     </div>`;
@@ -430,11 +435,18 @@ document.addEventListener('submit', e => {
     const bill = state.bills.find(b => b.id === id);
     if (bill) {
       bill.name = fd.get('name').trim() || 'Без име';
+      bill.forecast = parseFloat(fd.get('forecast')) || 0;
+      
       const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
       if (!bill.actuals) bill.actuals = {};
-      const val = parseFloat(fd.get('amount'));
-      if (val === 0 && !bill.forecast) bill.forecast = 0; // fallback
-      bill.actuals[monthKey(y, m)] = val;
+      
+      const actualVal = fd.get('actual');
+      if (actualVal === '' || isNaN(parseFloat(actualVal))) {
+        delete bill.actuals[monthKey(y, m)];
+      } else {
+        bill.actuals[monthKey(y, m)] = parseFloat(actualVal);
+      }
+      
       saveState();
       closeModal();
       render();
@@ -450,12 +462,9 @@ document.addEventListener('submit', e => {
 
     state.transactions = state.transactions.filter(t => !(t.date === dateStr && t.isTurnover));
 
-    if (cash > 0) {
-      state.transactions.push({ id: Date.now().toString()+'c', date: dateStr, type: 'income', amount: cash, category: 'В брой', isTurnover: true });
-    }
-    if (card > 0) {
-      state.transactions.push({ id: Date.now().toString()+'k', date: dateStr, type: 'income', amount: card, category: 'Карта', isTurnover: true });
-    }
+    if (cash > 0) state.transactions.push({ id: Date.now().toString()+'c', date: dateStr, type: 'income', amount: cash, category: 'В брой', isTurnover: true });
+    if (card > 0) state.transactions.push({ id: Date.now().toString()+'k', date: dateStr, type: 'income', amount: card, category: 'Карта', isTurnover: true });
+    
     saveState();
     closeModal();
     render();
