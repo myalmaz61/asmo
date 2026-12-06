@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'aroma-app-v4';
+const STORAGE_KEY = 'aroma-app-v5';
 const MONTHS = ['януари','февруари','март','април','май','юни','юли','август','септември','октомври','ноември','декември'];
 const DAYS_FULL = ['неделя','понеделник','вторник','сряда','четвъртък','петък','събота'];
 
@@ -21,7 +21,7 @@ let currentView = 'week';
 let currentWeekStart = mondayOf(new Date());
 let currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let showDetails = false;
-let modalState = { open: false, date: null, type: 'expense', editId: null, view: 'tx' };
+let modalState = { open: false, date: null, type: 'expense', editId: null, view: 'tx', billId: null };
 
 /* Calc */
 function billAmountForMonth(bill, y, m) {
@@ -145,7 +145,8 @@ function renderBillsView() {
             ${isActual ? '<strong style="color:var(--primary);">Реална сума</strong>' : 'Прогноза (за всички месеци)'}
           </div>
           <div class="bill-actions">
-            <button class="btn-bill primary" data-action="edit-bill" data-id="${b.id}">Редакция / Потвърди</button>
+            <button class="btn-bill" data-action="edit-bill-forecast" data-id="${b.id}">Прогноза</button>
+            <button class="btn-bill primary" data-action="edit-bill-actual" data-id="${b.id}">Потвърди</button>
             <button class="btn-bill danger" data-action="delete-bill" data-id="${b.id}">Изтрий</button>
           </div>
         </div>`;
@@ -157,7 +158,7 @@ function renderBillsView() {
     <div class="section-title">РАЗПРЕДЕЛЕНИ РАЗХОДИ</div>
     <div class="page-title">Месечни сметки</div>
     <p class="sub-desc">
-      Въведи първоначална прогноза за всички месеци. Когато дойде фактурата, въведи "Реална сума" за конкретния месец.
+      Въведи първоначална прогноза. Когато дойде фактурата, натисни "Потвърди", за да въведеш реалната сума за месеца.
     </p>
 
     <select class="month-select" data-action="change-month">
@@ -261,7 +262,7 @@ function renderMoreView() {
       <div class="bill-top">Архив и възстановяване</div>
       <div class="bill-sub">Данните се пазят само на телефона. Направи си архив преди да преинсталираш приложението.</div>
       <button class="btn-quick primary" style="width:100%; margin-bottom:12px;" onclick="exportData()">Изтегли пълен JSON архив</button>
-      <div style="text-align:center; color:var(--muted); font-size:12px;">Версия 4.0 · Aroma</div>
+      <div style="text-align:center; color:var(--muted); font-size:12px;">Версия 5.0 · Aroma</div>
     </div>
   `;
 }
@@ -276,40 +277,47 @@ window.exportData = function() {
 
 /* Modals */
 function openDay(dateStr, type, editId = null) {
-  modalState = { open: true, date: dateStr, type: type === 'view' ? 'expense' : type, editId, view: 'tx' };
+  modalState = { open: true, date: dateStr, type: type === 'view' ? 'expense' : type, editId, view: 'tx', billId: null };
   renderModal();
 }
 
 function openTurnover(dateStr) {
-  modalState = { open: true, date: dateStr, view: 'turnover' };
+  modalState = { open: true, date: dateStr, view: 'turnover', billId: null };
   renderModal();
 }
 
-function openBillModal(id) {
+function openBillModal(id, isActual) {
   const bill = state.bills.find(b => b.id === id);
   if (!bill) return;
   const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
-  const currentActual = (bill.actuals && bill.actuals[monthKey(y, m)] != null) ? bill.actuals[monthKey(y, m)] : '';
   
+  modalState = { open: true, view: isActual ? 'bill-actual' : 'bill-forecast', billId: id };
   const mEl = document.getElementById('modal');
   mEl.classList.remove('hidden');
+  
+  let content = '';
+  if (isActual) {
+    const currentActual = (bill.actuals && bill.actuals[monthKey(y, m)] != null) ? bill.actuals[monthKey(y, m)] : '';
+    content = `
+      <label style="font-size:13px; font-weight:600;">Реална сума за ${MONTHS[m]} ${y} г. (£)</label>
+      <input type="number" step="0.01" min="0" name="actual" value="${currentActual}" placeholder="Въведи реалната сума..." required>
+    `;
+  } else {
+    content = `
+      <label style="font-size:13px; font-weight:600;">Прогнозна сума за всеки месец (£)</label>
+      <input type="number" step="0.01" min="0" name="forecast" value="${bill.forecast || 0}" required>
+    `;
+  }
+
   mEl.innerHTML = `
     <div class="modal-backdrop" data-action="close-modal"></div>
     <div class="modal-sheet">
       <div class="modal-header">
-        <h2>Сметка: ${escapeHtml(bill.name)}</h2>
+        <h2>${isActual ? 'Потвърждаване' : 'Прогноза'}: ${escapeHtml(bill.name)}</h2>
         <button class="btn-close" data-action="close-modal">✕</button>
       </div>
-      <form id="edit-bill-form" class="tx-form" data-id="${id}">
-        <label style="font-size:13px; font-weight:600;">Име на сметката</label>
-        <input type="text" name="name" value="${escapeHtml(bill.name)}" required>
-        
-        <label style="font-size:13px; font-weight:600; margin-top:8px;">Прогнозна сума за всеки месец (£)</label>
-        <input type="number" step="0.01" min="0" name="forecast" value="${bill.forecast || 0}" required>
-        
-        <label style="font-size:13px; font-weight:600; margin-top:8px;">Реална сума за ${MONTHS[m]} (£)</label>
-        <input type="number" step="0.01" min="0" name="actual" value="${currentActual}" placeholder="Остави празно, за да ползва прогнозата">
-        
+      <form id="edit-bill-form" class="tx-form" data-id="${id}" data-mode="${isActual ? 'actual' : 'forecast'}">
+        ${content}
         <button type="submit" class="btn-submit">Запази</button>
       </form>
     </div>`;
@@ -407,9 +415,8 @@ document.addEventListener('click', e => {
       saveState(); render();
     }
   }
-  else if (action === 'edit-bill') {
-    openBillModal(btn.dataset.id);
-  }
+  else if (action === 'edit-bill-forecast') { openBillModal(btn.dataset.id, false); }
+  else if (action === 'edit-bill-actual') { openBillModal(btn.dataset.id, true); }
   else if (action === 'delete-tx') {
     if (confirm('Изтрий записа?')) {
       state.transactions = state.transactions.filter(t => t.id !== btn.dataset.id);
@@ -432,25 +439,27 @@ document.addEventListener('submit', e => {
   if (e.target.id === 'edit-bill-form') {
     const fd = new FormData(e.target);
     const id = e.target.dataset.id;
+    const mode = e.target.dataset.mode;
     const bill = state.bills.find(b => b.id === id);
-    if (bill) {
-      bill.name = fd.get('name').trim() || 'Без име';
+    if (!bill) return;
+
+    const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
+    if (!bill.actuals) bill.actuals = {};
+
+    if (mode === 'forecast') {
       bill.forecast = parseFloat(fd.get('forecast')) || 0;
-      
-      const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
-      if (!bill.actuals) bill.actuals = {};
-      
+    } else {
       const actualVal = fd.get('actual');
       if (actualVal === '' || isNaN(parseFloat(actualVal))) {
         delete bill.actuals[monthKey(y, m)];
       } else {
         bill.actuals[monthKey(y, m)] = parseFloat(actualVal);
       }
-      
-      saveState();
-      closeModal();
-      render();
     }
+    
+    saveState();
+    closeModal();
+    render();
     return;
   }
 
