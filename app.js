@@ -4,7 +4,6 @@ const MONTHS = ['януари','февруари','март','април','ма�
 const DAYS_FULL = ['неделя','понеделник','вторник','сряда','четвъртък','петък','събота'];
 const DAYS_SHORT = ['нд','пн','вт','ср','чт','пт','сб'];
 const TX_LABELS = { income: 'Приход', expense: 'Разход', purchase: 'Покупка' };
-const TX_LABELS_PLURAL = { income: 'Приходи', expense: 'Разходи', purchase: 'Покупки' };
 
 /* --- Date helpers --- */
 function ymd(d) {
@@ -60,6 +59,7 @@ let currentView = 'week';
 let currentWeekStart = mondayOf(new Date());
 let currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let currentReportType = 'week';
+let currentLogType = 'all';
 let modalState = { open: false, date: null, type: 'expense' };
 
 function loadState() {
@@ -76,7 +76,7 @@ function loadState() {
       return s;
     }
   } catch(e) {}
-  return { version: 2, bills: [], transactions: [], recentCategories: { income: [], expense: [], purchase: [] } };
+  return { version: 3, bills: [], transactions: [], recentCategories: { income: [], expense: [], purchase: [] } };
 }
 function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 
@@ -103,29 +103,46 @@ function totalBillsForDate(dateStr) {
 /* --- Transaction calculations --- */
 function txForDate(dateStr) { return state.transactions.filter(t => t.date === dateStr); }
 function sumTx(dateStr, type) { return txForDate(dateStr).filter(t => t.type === type).reduce((s,t) => s + t.amount, 0); }
+
+/* Разпределение на покупки: за деня връща дела от седмичните покупки (вт–нд, 0 на пн) */
+function weeklyPurchasesTotal(weekStart) {
+  let total = 0;
+  for (let i = 0; i < 7; i++) total += sumTx(ymd(addDays(weekStart, i)), 'purchase');
+  return total;
+}
+function distributedPurchaseForDate(dateStr) {
+  const d = parseDate(dateStr);
+  if (d.getDay() === 1) return 0;
+  return weeklyPurchasesTotal(mondayOf(d)) / 6;
+}
+
+/* Дневно обобщение: expense = ръчни + сметки; purchase = разпределени покупки */
 function daySummary(dateStr) {
   const income = sumTx(dateStr, 'income');
-  const expense = sumTx(dateStr, 'expense');
-  const purchase = sumTx(dateStr, 'purchase');
+  const rawExpense = sumTx(dateStr, 'expense');
   const bills = totalBillsForDate(dateStr);
-  return { income, expense, purchase, bills, net: income - expense - purchase - bills };
+  const expense = rawExpense + bills;
+  const purchase = distributedPurchaseForDate(dateStr);
+  return { income, rawExpense, bills, expense, purchase, net: income - expense - purchase };
 }
 function weekSummary(start) {
-  let income = 0, expense = 0, purchase = 0, bills = 0;
+  let income = 0, rawExpense = 0, bills = 0, expense = 0, purchase = 0;
   for (let i = 0; i < 7; i++) {
     const s = daySummary(ymd(addDays(start, i)));
-    income += s.income; expense += s.expense; purchase += s.purchase; bills += s.bills;
+    income += s.income; rawExpense += s.rawExpense; bills += s.bills;
+    expense += s.expense; purchase += s.purchase;
   }
-  return { income, expense, purchase, bills, net: income - expense - purchase - bills };
+  return { income, rawExpense, bills, expense, purchase, net: income - expense - purchase };
 }
 function monthSummary(y, m) {
-  let income = 0, expense = 0, purchase = 0, bills = 0;
+  let income = 0, rawExpense = 0, bills = 0, expense = 0, purchase = 0;
   const days = daysInMonth(y, m);
   for (let i = 1; i <= days; i++) {
     const s = daySummary(ymd(new Date(y, m, i)));
-    income += s.income; expense += s.expense; purchase += s.purchase; bills += s.bills;
+    income += s.income; rawExpense += s.rawExpense; bills += s.bills;
+    expense += s.expense; purchase += s.purchase;
   }
-  return { income, expense, purchase, bills, net: income - expense - purchase - bills };
+  return { income, rawExpense, bills, expense, purchase, net: income - expense - purchase };
 }
 
 /* --- Formatting --- */
@@ -152,6 +169,7 @@ function render() {
   if (currentView === 'week') app.innerHTML = renderWeekView();
   else if (currentView === 'bills') app.innerHTML = renderBillsView();
   else if (currentView === 'report') app.innerHTML = renderReportView();
+  else if (currentView === 'log') app.innerHTML = renderLogView();
   document.querySelectorAll('.bottom-nav button').forEach(b => {
     b.classList.toggle('active', b.dataset.view === currentView);
   });
@@ -164,6 +182,7 @@ function renderWeekView() {
   for (let i = 0; i < 7; i++) {
     const d = addDays(start, i), ds = ymd(d), sum = daySummary(ds);
     const isMonday = d.getDay() === 1, isToday = ds === ymd(new Date());
+    const hasAny = sum.income || sum.expense || sum.purchase;
     daysHtml += `
       <button class="day-card ${isToday?'today':''} ${isMonday?'monday':''}" data-action="open-day" data-date="${ds}">
         <div class="day-header">
@@ -174,8 +193,7 @@ function renderWeekView() {
           ${sum.income ? `<span class="t-in">+${fmtGBP(sum.income)}</span>` : ''}
           ${sum.expense ? `<span class="t-out">−${fmtGBP(sum.expense)}</span>` : ''}
           ${sum.purchase ? `<span class="t-pur">🛒 ${fmtGBP(sum.purchase)}</span>` : ''}
-          ${!isMonday && sum.bills ? `<span class="t-bills">🧾 ${fmtGBP(sum.bills)}</span>` : ''}
-          ${!sum.income && !sum.expense && !sum.purchase && !sum.bills ? '<span style="color:var(--muted);font-size:12px">няма записи</span>' : ''}
+          ${!hasAny ? '<span style="color:var(--muted);font-size:12px">няма записи</span>' : ''}
         </div>
       </button>`;
   }
@@ -188,9 +206,8 @@ function renderWeekView() {
     <div class="summary-grid">
       <div class="sum-card"><div class="label">Приходи</div><div class="value in">${fmtGBP(s.income)}</div></div>
       <div class="sum-card"><div class="label">Разходи</div><div class="value out">${fmtGBP(s.expense)}</div></div>
-      <div class="sum-card"><div class="label">Сметки</div><div class="value bills">${fmtGBP(s.bills)}</div></div>
       <div class="sum-card"><div class="label">Резултат</div><div class="value net ${s.net<0?'neg':''}">${fmtGBP(s.net)}</div></div>
-      <div class="sum-card wide"><div class="label">🛒 Покупки</div><div class="value pur">${fmtGBP(s.purchase)}</div></div>
+      <div class="sum-card"><div class="label">🛒 Покупки</div><div class="value pur">${fmtGBP(s.purchase)}</div></div>
     </div>
     <div class="days-list">${daysHtml}</div>`;
 }
@@ -259,7 +276,6 @@ function renderReportView() {
         <td class="r in">${sum.income ? fmtGBP(sum.income) : '—'}</td>
         <td class="r out">${sum.expense ? fmtGBP(sum.expense) : '—'}</td>
         <td class="r pur">${sum.purchase ? fmtGBP(sum.purchase) : '—'}</td>
-        <td class="r bills">${sum.bills ? fmtGBP(sum.bills) : '—'}</td>
         <td class="r net">${fmtGBP(sum.net)}</td>
       </tr>`;
     }
@@ -270,18 +286,17 @@ function renderReportView() {
         <button data-action="next-week">▶</button>
       </div>
       <table class="report-table">
-        <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Покуп.</th><th class="r">Сметки</th><th class="r">Рез.</th></tr></thead>
+        <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Покуп.</th><th class="r">Рез.</th></tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr>
           <th>Общо</th>
           <th class="r in">${fmtGBP(s.income)}</th>
           <th class="r out">${fmtGBP(s.expense)}</th>
           <th class="r pur">${fmtGBP(s.purchase)}</th>
-          <th class="r bills">${fmtGBP(s.bills)}</th>
           <th class="r net">${fmtGBP(s.net)}</th>
         </tr></tfoot>
       </table>
-      <div class="report-note">Z отчет от понеделник до неделя. Понеделник е неработен – месечните сметки не се разпределят на него.</div>`;
+      <div class="report-note">Разх. = ръчни разходи + сметки (разпределени без пн). Покуп. = разпределени по вт–нд на седмицата.</div>`;
   } else {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
     let billRows = state.bills.map(b => `<tr><td>${escapeHtml(b.name)}</td><td class="r">${fmtGBP(billAmountForMonth(b, y, m))}</td></tr>`).join('');
@@ -290,17 +305,16 @@ function renderReportView() {
     const days = daysInMonth(y, m);
     for (let i = 1; i <= days; i++) {
       const d = new Date(y, m, i), ds = ymd(d), sum = daySummary(ds);
-      if (!sum.income && !sum.expense && !sum.purchase && !sum.bills) continue;
+      if (!sum.income && !sum.expense && !sum.purchase) continue;
       dayRows += `<tr>
         <td>${d.getDate()} ${DAYS_SHORT[d.getDay()]}</td>
         <td class="r in">${sum.income ? fmtGBP(sum.income) : '—'}</td>
         <td class="r out">${sum.expense ? fmtGBP(sum.expense) : '—'}</td>
         <td class="r pur">${sum.purchase ? fmtGBP(sum.purchase) : '—'}</td>
-        <td class="r bills">${sum.bills ? fmtGBP(sum.bills) : '—'}</td>
         <td class="r net">${fmtGBP(sum.net)}</td>
       </tr>`;
     }
-    if (!dayRows) dayRows = '<tr><td colspan="6" class="empty">няма данни</td></tr>';
+    if (!dayRows) dayRows = '<tr><td colspan="5" class="empty">няма данни</td></tr>';
     body = `
       <div class="month-nav">
         <button data-action="prev-month">◀</button>
@@ -311,9 +325,8 @@ function renderReportView() {
       <div class="summary-grid">
         <div class="sum-card"><div class="label">Приходи</div><div class="value in">${fmtGBP(s.income)}</div></div>
         <div class="sum-card"><div class="label">Разходи</div><div class="value out">${fmtGBP(s.expense)}</div></div>
-        <div class="sum-card"><div class="label">Сметки</div><div class="value bills">${fmtGBP(s.bills)}</div></div>
         <div class="sum-card"><div class="label">Резултат</div><div class="value net ${s.net<0?'neg':''}">${fmtGBP(s.net)}</div></div>
-        <div class="sum-card wide"><div class="label">🛒 Покупки</div><div class="value pur">${fmtGBP(s.purchase)}</div></div>
+        <div class="sum-card"><div class="label">🛒 Покупки</div><div class="value pur">${fmtGBP(s.purchase)}</div></div>
       </div>
       <h3>Сметки за месеца</h3>
       <table class="report-table">
@@ -322,9 +335,10 @@ function renderReportView() {
       </table>
       <h3>По дни</h3>
       <table class="report-table">
-        <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Покуп.</th><th class="r">Сметки</th><th class="r">Рез.</th></tr></thead>
+        <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Покуп.</th><th class="r">Рез.</th></tr></thead>
         <tbody>${dayRows}</tbody>
-      </table>`;
+      </table>
+      <div class="report-note">Покупките се разпределят по вт–нд на съответната седмица, затова при преход между месеци дневните стойности може да се различават от календарния месец.</div>`;
   }
   return `
     <div class="report-tabs">
@@ -337,6 +351,68 @@ function renderReportView() {
       <button class="btn-small" data-action="import-json">📥 Импорт</button>
     </div>
     <input type="file" id="import-file" accept="application/json" style="display:none">`;
+}
+
+function renderLogView() {
+  const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
+  const filtered = state.transactions.filter(t => {
+    const d = parseDate(t.date);
+    if (d.getFullYear() !== y || d.getMonth() !== m) return false;
+    if (currentLogType !== 'all' && t.type !== currentLogType) return false;
+    return true;
+  });
+
+  // Групиране по седмица (Mon старт), после по ден
+  const weeks = {};
+  filtered.forEach(t => {
+    const d = parseDate(t.date);
+    const ws = ymd(mondayOf(d));
+    if (!weeks[ws]) weeks[ws] = {};
+    if (!weeks[ws][t.date]) weeks[ws][t.date] = [];
+    weeks[ws][t.date].push(t);
+  });
+  const weekStarts = Object.keys(weeks).sort();
+
+  let html = '';
+  weekStarts.forEach(ws => {
+    const wsDate = parseDate(ws), weDate = addDays(wsDate, 6);
+    html += `<div class="log-week">
+      <div class="log-week-header">${formatWeekLabel(wsDate, weDate)}</div>`;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(wsDate, i), ds = ymd(d);
+      const txs = weeks[ws][ds];
+      if (!txs || !txs.length) continue;
+      html += `<div class="log-day">
+        <div class="log-day-header">${DAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}</div>
+        <div class="tx-list">`;
+      txs.forEach(t => {
+        html += `<div class="tx-row">
+          <span class="tx-cat">${escapeHtml(t.category)}</span>
+          <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
+        </div>`;
+      });
+      html += `</div></div>`;
+    }
+    html += `</div>`;
+  });
+
+  if (!weekStarts.length) {
+    html = '<div class="empty">Няма записи за този месец.</div>';
+  }
+
+  return `
+    <div class="month-nav">
+      <button data-action="prev-month">◀</button>
+      <span class="month-label">${MONTHS[m]} ${y}</span>
+      <button data-action="next-month">▶</button>
+    </div>
+    <div class="report-tabs">
+      <button data-log-type="all" class="${currentLogType==='all'?'active':''}">Всички</button>
+      <button data-log-type="income" class="${currentLogType==='income'?'active':''}">Приходи</button>
+      <button data-log-type="expense" class="${currentLogType==='expense'?'active':''}">Разходи</button>
+      <button data-log-type="purchase" class="${currentLogType==='purchase'?'active':''}">Покупки</button>
+    </div>
+    ${html}`;
 }
 
 /* --- Modal --- */
@@ -367,6 +443,29 @@ function renderModal() {
   const catList = recents.map(c => `<option value="${escapeHtml(c)}">`).join('');
   const activeTabClass = modalState.type === 'purchase' ? 'active tab-purchase' : 'active';
   const placeholder = modalState.type === 'purchase' ? 'напр. храна, домакински' : (modalState.type === 'income' ? 'напр. заплата' : 'напр. транспорт');
+
+  // Дневно обобщение с разбивка
+  const s = daySummary(modalState.date);
+  const rawPurchaseToday = sumTx(modalState.date, 'purchase');
+  const isMonday = d.getDay() === 1;
+  const mondayNote = (isMonday && rawPurchaseToday > 0)
+    ? `<div class="report-note" style="margin-top:8px">ℹ️ Днес има покупка за <strong>${fmtGBP(rawPurchaseToday)}</strong>, която е записана тук, но се разпределя по вторник–неделя на същата седмица.</div>`
+    : '';
+  const breakdownHtml = `
+    <div class="day-breakdown">
+      <h3>Обобщение за деня</h3>
+      <table class="report-table" style="margin:0">
+        <tbody>
+          <tr><td>Приходи</td><td class="r in">+${fmtGBP(s.income)}</td></tr>
+          <tr><td>Ръчни разходи</td><td class="r out">−${fmtGBP(s.rawExpense)}</td></tr>
+          ${s.bills > 0.001 ? `<tr><td>Сметки (разпределени)</td><td class="r bills">−${fmtGBP(s.bills)}</td></tr>` : ''}
+          ${s.purchase > 0.001 ? `<tr><td>🛒 Покупки (разпределени)</td><td class="r pur">−${fmtGBP(s.purchase)}</td></tr>` : ''}
+          <tr style="font-weight:700;border-top:2px solid var(--border)"><td>Резултат</td><td class="r net">${fmtGBP(s.net)}</td></tr>
+        </tbody>
+      </table>
+      ${mondayNote}
+    </div>`;
+
   m.innerHTML = `
     <div class="modal-backdrop" data-action="close-modal"></div>
     <div class="modal-sheet">
@@ -386,6 +485,7 @@ function renderModal() {
         <datalist id="cat-list">${catList}</datalist>
         <button type="submit" class="btn-primary">Добави ${TX_LABELS[modalState.type].toLowerCase()}</button>
       </form>
+      ${breakdownHtml}
     </div>`;
 }
 
@@ -433,6 +533,9 @@ document.addEventListener('click', e => {
 
   const rt = e.target.closest('[data-report-type]');
   if (rt) { currentReportType = rt.dataset.reportType; render(); return; }
+
+  const lt = e.target.closest('[data-log-type]');
+  if (lt) { currentLogType = lt.dataset.logType; render(); return; }
 
   const mt = e.target.closest('[data-modal-type]');
   if (mt) { modalState.type = mt.dataset.modalType; renderModal(); return; }
