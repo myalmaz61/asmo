@@ -105,7 +105,7 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
 .empty { text-align: center; color: var(--muted); padding: 24px 8px; font-size: 14px; }
 
 .report-tabs { display: flex; gap: 4px; margin-bottom: 14px; background: var(--card); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
-.report-tabs button { flex: 1; padding: 8px; background: transparent; border: none; border-radius: 8px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+.report-tabs button { flex: 1; padding: 8px; background: transparent; border: none; border-radius: 8px; font: inherit; font-size: 13px; color: var(--muted); cursor: pointer; }
 .report-tabs button.active { background: var(--primary); color: #fff; font-weight: 600; }
 
 .report-table {
@@ -129,18 +129,39 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
 .backup-bar { display: flex; gap: 8px; margin-top: 16px; margin-bottom: 10px; }
 .backup-bar .btn-small { flex: 1; padding: 10px; }
 
+/* Log / Записи */
+.log-week { margin-bottom: 18px; }
+.log-week-header {
+  font-size: 11px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .5px;
+  margin-bottom: 8px; padding: 0 2px; font-weight: 600;
+}
+.log-day { margin-bottom: 10px; }
+.log-day-header {
+  font-size: 13px; font-weight: 600;
+  margin-bottom: 4px; padding: 0 2px;
+  color: var(--text); text-transform: capitalize;
+}
+
+/* Breakdown в модала */
+.day-breakdown { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.day-breakdown h3 {
+  margin: 0 0 8px; font-size: 12px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .5px; font-weight: 600;
+}
+
 .bottom-nav {
   position: fixed; bottom: 0; left: 0; right: 0; display: flex;
   background: var(--card); border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom); z-index: 20;
 }
 .bottom-nav button {
-  flex: 1; background: none; border: none; padding: 8px 4px;
-  color: var(--muted); font: inherit; font-size: 11px;
+  flex: 1; background: none; border: none; padding: 8px 2px;
+  color: var(--muted); font: inherit; font-size: 10px;
   display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer;
 }
 .bottom-nav button.active { color: var(--primary); font-weight: 600; }
-.bottom-nav .icon { font-size: 20px; line-height: 1; }
+.bottom-nav .icon { font-size: 19px; line-height: 1; }
 
 .modal { position: fixed; inset: 0; z-index: 100; }
 .modal.hidden { display: none; }
