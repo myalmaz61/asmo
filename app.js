@@ -284,4 +284,251 @@ function renderReportView() {
       <div class="report-note">Z отчет от понеделник до неделя. Понеделник е неработен – месечните сметки не се разпределят на него.</div>`;
   } else {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
-    let billRows = state.bills.map(b => `<tr><td>${escapeHtml(b.name)}</td><td class="r">${fmtGBP(billAmountForMonth(b, y
+    let billRows = state.bills.map(b => `<tr><td>${escapeHtml(b.name)}</td><td class="r">${fmtGBP(billAmountForMonth(b, y, m))}</td></tr>`).join('');
+    if (!billRows) billRows = '<tr><td colspan="2" class="empty">няма сметки</td></tr>';
+    let dayRows = '';
+    const days = daysInMonth(y, m);
+    for (let i = 1; i <= days; i++) {
+      const d = new Date(y, m, i), ds = ymd(d), sum = daySummary(ds);
+      if (!sum.income && !sum.expense && !sum.purchase && !sum.bills) continue;
+      dayRows += `<tr>
+        <td>${d.getDate()} ${DAYS_SHORT[d.getDay()]}</td>
+        <td class="r in">${sum.income ? fmtGBP(sum.income) : '—'}</td>
+        <td class="r out">${sum.expense ? fmtGBP(sum.expense) : '—'}</td>
+        <td class="r pur">${sum.purchase ? fmtGBP(sum.purchase) : '—'}</td>
+        <td class="r bills">${sum.bills ? fmtGBP(sum.bills) : '—'}</td>
+        <td class="r net">${fmtGBP(sum.net)}</td>
+      </tr>`;
+    }
+    if (!dayRows) dayRows = '<tr><td colspan="6" class="empty">няма данни</td></tr>';
+    body = `
+      <div class="month-nav">
+        <button data-action="prev-month">◀</button>
+        <span class="month-label">${MONTHS[m]} ${y}</span>
+        <button data-action="next-month">▶</button>
+      </div>
+      <h3>Обобщение</h3>
+      <div class="summary-grid">
+        <div class="sum-card"><div class="label">Приходи</div><div class="value in">${fmtGBP(s.income)}</div></div>
+        <div class="sum-card"><div class="label">Разходи</div><div class="value out">${fmtGBP(s.expense)}</div></div>
+        <div class="sum-card"><div class="label">Сметки</div><div class="value bills">${fmtGBP(s.bills)}</div></div>
+        <div class="sum-card"><div class="label">Резултат</div><div class="value net ${s.net<0?'neg':''}">${fmtGBP(s.net)}</div></div>
+        <div class="sum-card wide"><div class="label">🛒 Покупки</div><div class="value pur">${fmtGBP(s.purchase)}</div></div>
+      </div>
+      <h3>Сметки за месеца</h3>
+      <table class="report-table">
+        <thead><tr><th>Сметка</th><th class="r">Сума</th></tr></thead>
+        <tbody>${billRows}</tbody>
+      </table>
+      <h3>По дни</h3>
+      <table class="report-table">
+        <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Покуп.</th><th class="r">Сметки</th><th class="r">Рез.</th></tr></thead>
+        <tbody>${dayRows}</tbody>
+      </table>`;
+  }
+  return `
+    <div class="report-tabs">
+      <button data-report-type="week" class="${isWeek?'active':''}">Седмичен Z</button>
+      <button data-report-type="month" class="${!isWeek?'active':''}">Месечен Z</button>
+    </div>
+    ${body}
+    <div class="backup-bar">
+      <button class="btn-small" data-action="export-json">💾 Експорт</button>
+      <button class="btn-small" data-action="import-json">📥 Импорт</button>
+    </div>
+    <input type="file" id="import-file" accept="application/json" style="display:none">`;
+}
+
+/* --- Modal --- */
+function openDay(dateStr) {
+  modalState = { open: true, date: dateStr, type: 'expense' };
+  renderModal();
+}
+function closeModal() {
+  modalState.open = false;
+  const m = document.getElementById('modal');
+  m.classList.add('hidden');
+  m.innerHTML = '';
+}
+function renderModal() {
+  const m = document.getElementById('modal');
+  m.classList.remove('hidden');
+  const d = parseDate(modalState.date);
+  const dateLabel = `${DAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  const filtered = txForDate(modalState.date).filter(t => t.type === modalState.type);
+  let txHtml = filtered.length
+    ? filtered.map(t => `<div class="tx-row">
+        <span class="tx-cat">${escapeHtml(t.category)}</span>
+        <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
+        <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}">✕</button>
+      </div>`).join('')
+    : '<div class="empty">Няма записи</div>';
+  const recents = state.recentCategories[modalState.type] || [];
+  const catList = recents.map(c => `<option value="${escapeHtml(c)}">`).join('');
+  const activeTabClass = modalState.type === 'purchase' ? 'active tab-purchase' : 'active';
+  const placeholder = modalState.type === 'purchase' ? 'напр. храна, домакински' : (modalState.type === 'income' ? 'напр. заплата' : 'напр. транспорт');
+  m.innerHTML = `
+    <div class="modal-backdrop" data-action="close-modal"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>${dateLabel}</h2>
+        <button class="btn-icon" data-action="close-modal">✕</button>
+      </div>
+      <div class="modal-tabs">
+        <button data-modal-type="income" class="${modalState.type==='income'?'active':''}">Приход</button>
+        <button data-modal-type="expense" class="${modalState.type==='expense'?'active':''}">Разход</button>
+        <button data-modal-type="purchase" class="${modalState.type==='purchase'?activeTabClass:''}">🛒 Покупка</button>
+      </div>
+      <div class="tx-list">${txHtml}</div>
+      <form id="add-tx-form" class="tx-form">
+        <input type="number" step="0.01" min="0.01" name="amount" placeholder="Сума £" required inputmode="decimal">
+        <input type="text" name="category" placeholder="${placeholder}" list="cat-list" autocomplete="off">
+        <datalist id="cat-list">${catList}</datalist>
+        <button type="submit" class="btn-primary">Добави ${TX_LABELS[modalState.type].toLowerCase()}</button>
+      </form>
+    </div>`;
+}
+
+/* --- Export / Import --- */
+function exportJson() {
+  const data = JSON.stringify(state, null, 2);
+  const blob = new Blob([data], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const today = ymd(new Date());
+  a.href = url;
+  a.download = `moqt-otchet-${today}.json`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function importJson(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data || typeof data !== 'object' || !Array.isArray(data.transactions) || !Array.isArray(data.bills)) {
+        alert('Невалиден файл.'); return;
+      }
+      if (!confirm('Това ще замени всички текущи данни. Продължи?')) return;
+      data.recentCategories = data.recentCategories || { income: [], expense: [], purchase: [] };
+      data.recentCategories.income = data.recentCategories.income || [];
+      data.recentCategories.expense = data.recentCategories.expense || [];
+      data.recentCategories.purchase = data.recentCategories.purchase || [];
+      state = data;
+      saveState(); render();
+      alert('Готово! Данните са импортирани.');
+    } catch (err) {
+      alert('Грешка при четене на файла: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+/* --- Event delegation --- */
+document.addEventListener('click', e => {
+  if (e.target.id === 'theme-toggle') { toggleTheme(); return; }
+
+  const nav = e.target.closest('.bottom-nav button');
+  if (nav) { currentView = nav.dataset.view; render(); return; }
+
+  const rt = e.target.closest('[data-report-type]');
+  if (rt) { currentReportType = rt.dataset.reportType; render(); return; }
+
+  const mt = e.target.closest('[data-modal-type]');
+  if (mt) { modalState.type = mt.dataset.modalType; renderModal(); return; }
+
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  if (action === 'prev-week') { currentWeekStart = addDays(currentWeekStart, -7); render(); }
+  else if (action === 'next-week') { currentWeekStart = addDays(currentWeekStart, 7); render(); }
+  else if (action === 'prev-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1); render(); }
+  else if (action === 'next-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1); render(); }
+  else if (action === 'open-day') { openDay(btn.dataset.date); }
+  else if (action === 'close-modal') { closeModal(); }
+  else if (action === 'add-bill') {
+    state.bills.push({ id: uid(), name: 'Нова сметка', forecast: 0, actuals: {} });
+    saveState(); render();
+  }
+  else if (action === 'delete-bill') {
+    if (confirm('Изтрий тази сметка?')) {
+      state.bills = state.bills.filter(b => b.id !== btn.dataset.id);
+      saveState(); render();
+    }
+  }
+  else if (action === 'delete-tx') {
+    state.transactions = state.transactions.filter(t => t.id !== btn.dataset.id);
+    saveState(); renderModal(); render();
+  }
+  else if (action === 'copy-actual-forecast') {
+    const b = state.bills.find(x => x.id === btn.dataset.id);
+    const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
+    const key = monthKey(y, m);
+    if (b && b.actuals && b.actuals[key] != null) {
+      b.forecast = Number(b.actuals[key]);
+      saveState(); render();
+      alert(`Прогнозата за „${b.name}“ е обновена на ${fmtGBP(b.forecast)}.`);
+    }
+  }
+  else if (action === 'export-json') { exportJson(); }
+  else if (action === 'import-json') { document.getElementById('import-file').click(); }
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'import-file' && e.target.files && e.target.files[0]) {
+    importJson(e.target.files[0]);
+    e.target.value = '';
+    return;
+  }
+  const card = e.target.closest('.bill-card');
+  if (!card) return;
+  const bill = state.bills.find(b => b.id === card.dataset.billId);
+  if (!bill) return;
+  const field = e.target.dataset.field;
+  if (field === 'name') {
+    bill.name = e.target.value.trim() || 'Без име';
+    saveState();
+  } else if (field === 'forecast') {
+    bill.forecast = parseFloat(e.target.value) || 0;
+    saveState(); updateBillsView();
+  } else if (field === 'actual') {
+    const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
+    if (!bill.actuals) bill.actuals = {};
+    const v = e.target.value;
+    if (v === '' || isNaN(parseFloat(v))) delete bill.actuals[monthKey(y, m)];
+    else bill.actuals[monthKey(y, m)] = parseFloat(v);
+    saveState(); render();
+  }
+});
+
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'add-tx-form') return;
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const amount = parseFloat(fd.get('amount'));
+  const category = (fd.get('category') || '').trim();
+  if (!amount || amount <= 0) return;
+  state.transactions.push({
+    id: uid(),
+    date: modalState.date,
+    type: modalState.type,
+    amount,
+    category: category || TX_LABELS[modalState.type]
+  });
+  if (category) {
+    const arr = state.recentCategories[modalState.type] || [];
+    state.recentCategories[modalState.type] = [category, ...arr.filter(c => c !== category)].slice(0, 5);
+  }
+  saveState();
+  e.target.querySelector('[name="amount"]').value = '';
+  e.target.querySelector('[name="category"]').value = '';
+  renderModal();
+  render();
+});
+
+/* --- Init --- */
+initTheme();
+render();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('service-worker.js').catch(() => {}));
+}
