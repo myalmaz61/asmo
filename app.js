@@ -86,15 +86,32 @@ function billAmountForMonth(bill, y, m) {
   const actual = bill.actuals && bill.actuals[key];
   return (actual != null && !isNaN(actual)) ? Number(actual) : Number(bill.forecast || 0);
 }
+
+/* Базов дневен дял (най-често срещаната стойност, без +1p) */
 function billDailyShare(bill, y, m) {
-  const total = billAmountForMonth(bill, y, m);
   const work = daysInMonth(y, m) - countMondays(y, m);
-  return work > 0 ? total / work : 0;
+  if (work === 0) return 0;
+  const totalCents = Math.round(billAmountForMonth(bill, y, m) * 100);
+  return Math.floor(totalCents / work) / 100;
 }
+
+/* Дял за конкретна дата с разпределение на стотинките (за да е точен сборът) */
 function billShareForDate(bill, dateStr) {
   const d = parseDate(dateStr);
   if (d.getDay() === 1) return 0;
-  return billDailyShare(bill, d.getFullYear(), d.getMonth());
+  const y = d.getFullYear(), m = d.getMonth();
+  const work = daysInMonth(y, m) - countMondays(y, m);
+  if (work === 0) return 0;
+  const totalCents = Math.round(billAmountForMonth(bill, y, m) * 100);
+  const base = Math.floor(totalCents / work);
+  const remainder = totalCents - base * work;
+  // Индекс на този работен ден в месеца (0-based)
+  let workIdx = 0;
+  for (let i = 1; i < d.getDate(); i++) {
+    if (new Date(y, m, i).getDay() !== 1) workIdx++;
+  }
+  const cents = workIdx >= (work - remainder) ? base + 1 : base;
+  return cents / 100;
 }
 function totalBillsForDate(dateStr) {
   return state.bills.reduce((s, b) => s + billShareForDate(b, dateStr), 0);
@@ -104,7 +121,7 @@ function totalBillsForDate(dateStr) {
 function txForDate(dateStr) { return state.transactions.filter(t => t.date === dateStr); }
 function sumTx(dateStr, type) { return txForDate(dateStr).filter(t => t.type === type).reduce((s,t) => s + t.amount, 0); }
 
-/* Разпределение на покупки: за деня връща дела от седмичните покупки (вт–нд, 0 на пн) */
+/* Разпределение на покупки: за деня връща дела с точно разпределени стотинки */
 function weeklyPurchasesTotal(weekStart) {
   let total = 0;
   for (let i = 0; i < 7; i++) total += sumTx(ymd(addDays(weekStart, i)), 'purchase');
@@ -112,8 +129,16 @@ function weeklyPurchasesTotal(weekStart) {
 }
 function distributedPurchaseForDate(dateStr) {
   const d = parseDate(dateStr);
-  if (d.getDay() === 1) return 0;
-  return weeklyPurchasesTotal(mondayOf(d)) / 6;
+  const dow = d.getDay();
+  if (dow === 1) return 0; // понеделник = 0
+  const weekStart = mondayOf(d);
+  const totalCents = Math.round(weeklyPurchasesTotal(weekStart) * 100);
+  const base = Math.floor(totalCents / 6);
+  const remainder = totalCents - base * 6;
+  // dow: 0=Sun,2=Tue,3=Wed,4=Thu,5=Fri,6=Sat -> idx 0..5
+  const idx = dow === 0 ? 5 : dow - 2;
+  const cents = idx >= (6 - remainder) ? base + 1 : base;
+  return cents / 100;
 }
 
 /* Дневно обобщение: expense = ръчни + сметки; purchase = разпределени покупки */
@@ -158,9 +183,15 @@ function billMetaHtml(bill, y, m) {
   const key = monthKey(y, m);
   const confirmed = bill.actuals && bill.actuals[key] != null;
   const work = daysInMonth(y, m) - countMondays(y, m);
+  const totalCents = Math.round(billAmountForMonth(bill, y, m) * 100);
+  const base = work > 0 ? Math.floor(totalCents / work) : 0;
+  const remainder = work > 0 ? totalCents - base * work : 0;
+  const dailyText = remainder > 0
+    ? `${fmtGBP(base/100)} <span class="badge-info">(+1p за ${remainder} дни)</span>`
+    : fmtGBP(base/100);
   return `Активна за ${MONTHS[m]}: <strong>${fmtGBP(billAmountForMonth(bill, y, m))}</strong> ` +
     (confirmed ? '<span class="badge-ok">✓ потвърдено</span>' : '<span class="badge-info">прогноза</span>') +
-    ` · Дневна част: <strong>${fmtGBP(billDailyShare(bill, y, m))}</strong> · Дни без пн: ${work}/${daysInMonth(y,m)}`;
+    ` · Дневна част: <strong>${dailyText}</strong> · Дни без пн: ${work}/${daysInMonth(y,m)}`;
 }
 
 /* --- Views --- */
@@ -296,7 +327,7 @@ function renderReportView() {
           <th class="r net">${fmtGBP(s.net)}</th>
         </tr></tfoot>
       </table>
-      <div class="report-note">Разх. = ръчни разходи + сметки (разпределени без пн). Покуп. = разпределени по вт–нд на седмицата.</div>`;
+      <div class="report-note">Разх. = ръчни разходи + сметки (разпределени без пн). Покуп. = разпределени по вт–нд на седмицата (с точно разпределени стотинки, за да съвпада сборът).</div>`;
   } else {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
     let billRows = state.bills.map(b => `<tr><td>${escapeHtml(b.name)}</td><td class="r">${fmtGBP(billAmountForMonth(b, y, m))}</td></tr>`).join('');
@@ -338,7 +369,7 @@ function renderReportView() {
         <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Покуп.</th><th class="r">Рез.</th></tr></thead>
         <tbody>${dayRows}</tbody>
       </table>
-      <div class="report-note">Покупките се разпределят по вт–нд на съответната седмица, затова при преход между месеци дневните стойности може да се различават от календарния месец.</div>`;
+      <div class="report-note">Покупките се разпределят по вт–нд на съответната седмица. Стотинките се разпределят точно, за да съвпадат сборовете.</div>`;
   }
   return `
     <div class="report-tabs">
@@ -362,7 +393,6 @@ function renderLogView() {
     return true;
   });
 
-  // Групиране по седмица (Mon старт), после по ден
   const weeks = {};
   filtered.forEach(t => {
     const d = parseDate(t.date);
@@ -444,7 +474,6 @@ function renderModal() {
   const activeTabClass = modalState.type === 'purchase' ? 'active tab-purchase' : 'active';
   const placeholder = modalState.type === 'purchase' ? 'напр. храна, домакински' : (modalState.type === 'income' ? 'напр. заплата' : 'напр. транспорт');
 
-  // Дневно обобщение с разбивка
   const s = daySummary(modalState.date);
   const rawPurchaseToday = sumTx(modalState.date, 'purchase');
   const isMonday = d.getDay() === 1;
