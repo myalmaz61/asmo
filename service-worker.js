@@ -1,4 +1,4 @@
-const CACHE = 'aroma-app-v6';
+const CACHE = 'moqt-otchet-v2';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
