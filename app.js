@@ -30,6 +30,14 @@ function fmtGBP(n) {
   const sign = v < 0 ? '−' : '';
   return sign + '£' + Math.abs(v).toFixed(2);
 }
+function fmtGBPShort(n) {
+  const v = Math.abs(n);
+  const sign = n < 0 ? '−' : '';
+  if (v < 10) return sign + '£' + v.toFixed(1);
+  if (v < 1000) return sign + '£' + Math.round(v);
+  if (v < 10000) return sign + '£' + (v/1000).toFixed(1) + 'к';
+  return sign + '£' + Math.round(v/1000) + 'к';
+}
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -194,6 +202,134 @@ function billMetaHtml(bill, y, m) {
     ` · Дневна част: <strong>${dailyText}</strong> · Дни без пн: ${work}/${daysInMonth(y,m)}`;
 }
 
+/* --- Charts (SVG) --- */
+function svgBars(items) {
+  const W = 320, H = 200;
+  const pad = { top: 24, right: 12, bottom: 40, left: 12 };
+  const innerW = W - pad.left - pad.right;
+  const innerH = H - pad.top - pad.bottom;
+  const values = items.map(i => i.value);
+  const maxV = Math.max(0, ...values);
+  const minV = Math.min(0, ...values);
+  const range = (maxV - minV) || 1;
+  const yFor = v => pad.top + (maxV - v) / range * innerH;
+  const zeroY = yFor(0);
+  const n = items.length;
+  const step = innerW / n;
+  const barW = step * 0.6;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" preserveAspectRatio="xMidYMid meet" role="img">`;
+  if (minV < 0) {
+    svg += `<line x1="${pad.left}" y1="${zeroY}" x2="${W-pad.right}" y2="${zeroY}" stroke="currentColor" stroke-opacity="0.25" stroke-width="1"/>`;
+  }
+  items.forEach((it, i) => {
+    const x = pad.left + i * step + (step - barW) / 2;
+    const y1 = yFor(it.value);
+    const y = Math.min(y1, zeroY);
+    const h = Math.max(Math.abs(y1 - zeroY), 1);
+    svg += `<rect x="${x}" y="${y}" width="${barW}" height="${h}" fill="${it.color}" rx="3"/>`;
+    if (Math.abs(it.value) > 0.005) {
+      const valY = it.value >= 0 ? y - 4 : y + h + 12;
+      svg += `<text x="${x + barW/2}" y="${valY}" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.8" font-weight="600">${fmtGBPShort(it.value)}</text>`;
+    }
+    svg += `<text x="${x + barW/2}" y="${H - 8}" text-anchor="middle" font-size="10" fill="currentColor" opacity="0.7">${it.label}</text>`;
+  });
+  svg += `</svg>`;
+  return svg;
+}
+
+function svgGroupedBars(groups, series) {
+  const W = 340, H = 220;
+  const pad = { top: 24, right: 12, bottom: 40, left: 12 };
+  const innerW = W - pad.left - pad.right;
+  const innerH = H - pad.top - pad.bottom;
+  const allVals = groups.flatMap(g => g.values);
+  const maxV = Math.max(0, ...allVals);
+  const minV = Math.min(0, ...allVals);
+  const range = (maxV - minV) || 1;
+  const yFor = v => pad.top + (maxV - v) / range * innerH;
+  const zeroY = yFor(0);
+  const nG = groups.length;
+  const nS = series.length;
+  const groupStep = innerW / nG;
+  const barW = (groupStep * 0.78) / nS;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" preserveAspectRatio="xMidYMid meet" role="img">`;
+  if (minV < 0) {
+    svg += `<line x1="${pad.left}" y1="${zeroY}" x2="${W-pad.right}" y2="${zeroY}" stroke="currentColor" stroke-opacity="0.25" stroke-width="1"/>`;
+  }
+  groups.forEach((g, gi) => {
+    const gx = pad.left + gi * groupStep + (groupStep - barW * nS) / 2;
+    g.values.forEach((val, si) => {
+      const x = gx + si * barW;
+      const y1 = yFor(val);
+      const y = Math.min(y1, zeroY);
+      const h = Math.max(Math.abs(y1 - zeroY), 1);
+      svg += `<rect x="${x}" y="${y}" width="${barW - 1}" height="${h}" fill="${series[si].color}" rx="2"/>`;
+    });
+    svg += `<text x="${pad.left + gi * groupStep + groupStep/2}" y="${H - 8}" text-anchor="middle" font-size="10" fill="currentColor" opacity="0.7">${g.label}</text>`;
+  });
+  svg += `</svg>`;
+  return svg;
+}
+
+function renderWeeklyChart(s) {
+  const items = [
+    { label: 'Прих.', value: s.income, color: 'var(--income)' },
+    { label: 'Разх.', value: s.expense, color: 'var(--expense)' },
+    { label: 'Покуп.', value: s.purchase, color: 'var(--purchases)' },
+    { label: 'Рез.', value: s.net, color: s.net < 0 ? 'var(--expense)' : 'var(--result)' }
+  ];
+  const hasData = items.some(it => Math.abs(it.value) > 0.005);
+  if (!hasData) {
+    return `<div class="chart-wrap"><div class="chart-title">Графика за седмицата</div><div class="empty">Няма данни</div></div>`;
+  }
+  return `<div class="chart-wrap"><div class="chart-title">Графика за седмицата</div>${svgBars(items)}</div>`;
+}
+
+function renderMonthlyChart(y, m) {
+  const days = daysInMonth(y, m);
+  const firstDay = new Date(y, m, 1);
+  const lastDay = new Date(y, m, days);
+  const firstMonday = mondayOf(firstDay);
+  const weeks = [];
+  let ws = new Date(firstMonday);
+  while (ws <= lastDay) {
+    weeks.push(new Date(ws));
+    ws = addDays(ws, 7);
+  }
+
+  const groups = weeks.map((w, idx) => {
+    let income = 0, expense = 0, purchase = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(w, i);
+      if (d.getFullYear() !== y || d.getMonth() !== m) continue;
+      const ds = ymd(d);
+      const s = daySummary(ds);
+      income += s.income;
+      expense += s.expense;
+      purchase += s.purchase;
+    }
+    return { label: 'С' + (idx + 1), values: [income, expense, purchase] };
+  });
+
+  const series = [
+    { name: 'Приходи', color: 'var(--income)' },
+    { name: 'Разходи', color: 'var(--expense)' },
+    { name: 'Покупки', color: 'var(--purchases)' }
+  ];
+  const hasData = groups.some(g => g.values.some(v => Math.abs(v) > 0.005));
+  if (!hasData) {
+    return `<div class="chart-wrap"><div class="chart-title">Графика по седмици</div><div class="empty">Няма данни</div></div>`;
+  }
+  const legend = series.map(s => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join('');
+  return `<div class="chart-wrap">
+    <div class="chart-title">Графика по седмици</div>
+    ${svgGroupedBars(groups, series)}
+    <div class="chart-legend">${legend}</div>
+  </div>`;
+}
+
 /* --- Views --- */
 function render() {
   const app = document.getElementById('app');
@@ -327,6 +463,7 @@ function renderReportView() {
           <th class="r net">${fmtGBP(s.net)}</th>
         </tr></tfoot>
       </table>
+      ${renderWeeklyChart(s)}
       <div class="report-note">Разх. = ръчни разходи + сметки (разпределени без пн). Покуп. = разпределени по вт–нд на седмицата (с точно разпределени стотинки, за да съвпада сборът).</div>`;
   } else {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
@@ -359,6 +496,7 @@ function renderReportView() {
         <div class="sum-card"><div class="label">Резултат</div><div class="value net ${s.net<0?'neg':''}">${fmtGBP(s.net)}</div></div>
         <div class="sum-card"><div class="label">🛒 Покупки</div><div class="value pur">${fmtGBP(s.purchase)}</div></div>
       </div>
+      ${renderMonthlyChart(y, m)}
       <h3>Сметки за месеца</h3>
       <table class="report-table">
         <thead><tr><th>Сметка</th><th class="r">Сума</th></tr></thead>
@@ -599,7 +737,7 @@ document.addEventListener('click', e => {
   const mt = e.target.closest('[data-modal-type]');
   if (mt) {
     modalState.type = mt.dataset.modalType;
-    modalState.editId = null; // смяна на таб отменя редакцията
+    modalState.editId = null;
     renderModal();
     return;
   }
@@ -714,19 +852,6 @@ document.addEventListener('submit', e => {
   renderModal();
   render();
 });
-
-/* --- Small extra styles за редакция (без да пипаме style.css) --- */
-(function ensureEditStyles() {
-  if (document.getElementById('edit-extra-styles')) return;
-  const s = document.createElement('style');
-  s.id = 'edit-extra-styles';
-  s.textContent = `
-    .tx-date-input { padding:10px; border-radius:8px; border:1px solid var(--border, #444);
-      background:transparent; color:inherit; font-size:14px; width:100%; box-sizing:border-box; }
-    .tx-row.editing { background: rgba(255,193,7,.12); border-radius:6px; }
-  `;
-  document.head.appendChild(s);
-})();
 
 /* --- Init --- */
 initTheme();
