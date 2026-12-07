@@ -1,4 +1,4 @@
-const CACHE = 'moqt-otchet-v2';
+const CACHE = 'moqt-otchet-v3';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
