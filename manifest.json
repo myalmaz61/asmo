@@ -1,15 +1,15 @@
 {
-  "name": "Aroma · Седмичен отчет",
-  "short_name": "Aroma",
-  "description": "Седмичен и месечен отчет",
+  "name": "Моят отчет · Aroma",
+  "short_name": "Моят отчет",
+  "description": "Седмичен и месечен отчет с месечни сметки и покупки · Aroma",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F6F5F0",
-  "theme_color": "#1A5A4D",
+  "background_color": "#f4f6fa",
+  "theme_color": "#2563eb",
   "lang": "bg",
   "icons": [
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }
