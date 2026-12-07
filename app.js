@@ -60,7 +60,7 @@ let currentWeekStart = mondayOf(new Date());
 let currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let currentReportType = 'week';
 let currentLogType = 'all';
-let modalState = { open: false, date: null, type: 'expense' };
+let modalState = { open: false, date: null, type: 'expense', editId: null };
 
 function loadState() {
   try {
@@ -80,22 +80,26 @@ function loadState() {
 }
 function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 
+/* --- Helpers --- */
+function txById(id) { return state.transactions.find(t => t.id === id); }
+function updateRecentCategory(type, category) {
+  if (!category) return;
+  const arr = state.recentCategories[type] || [];
+  state.recentCategories[type] = [category, ...arr.filter(c => c !== category)].slice(0, 5);
+}
+
 /* --- Bill calculations --- */
 function billAmountForMonth(bill, y, m) {
   const key = monthKey(y, m);
   const actual = bill.actuals && bill.actuals[key];
   return (actual != null && !isNaN(actual)) ? Number(actual) : Number(bill.forecast || 0);
 }
-
-/* Базов дневен дял (най-често срещаната стойност, без +1p) */
 function billDailyShare(bill, y, m) {
   const work = daysInMonth(y, m) - countMondays(y, m);
   if (work === 0) return 0;
   const totalCents = Math.round(billAmountForMonth(bill, y, m) * 100);
   return Math.floor(totalCents / work) / 100;
 }
-
-/* Дял за конкретна дата с разпределение на стотинките (за да е точен сборът) */
 function billShareForDate(bill, dateStr) {
   const d = parseDate(dateStr);
   if (d.getDay() === 1) return 0;
@@ -105,7 +109,6 @@ function billShareForDate(bill, dateStr) {
   const totalCents = Math.round(billAmountForMonth(bill, y, m) * 100);
   const base = Math.floor(totalCents / work);
   const remainder = totalCents - base * work;
-  // Индекс на този работен ден в месеца (0-based)
   let workIdx = 0;
   for (let i = 1; i < d.getDate(); i++) {
     if (new Date(y, m, i).getDay() !== 1) workIdx++;
@@ -121,7 +124,6 @@ function totalBillsForDate(dateStr) {
 function txForDate(dateStr) { return state.transactions.filter(t => t.date === dateStr); }
 function sumTx(dateStr, type) { return txForDate(dateStr).filter(t => t.type === type).reduce((s,t) => s + t.amount, 0); }
 
-/* Разпределение на покупки: за деня връща дела с точно разпределени стотинки */
 function weeklyPurchasesTotal(weekStart) {
   let total = 0;
   for (let i = 0; i < 7; i++) total += sumTx(ymd(addDays(weekStart, i)), 'purchase');
@@ -130,18 +132,16 @@ function weeklyPurchasesTotal(weekStart) {
 function distributedPurchaseForDate(dateStr) {
   const d = parseDate(dateStr);
   const dow = d.getDay();
-  if (dow === 1) return 0; // понеделник = 0
+  if (dow === 1) return 0;
   const weekStart = mondayOf(d);
   const totalCents = Math.round(weeklyPurchasesTotal(weekStart) * 100);
   const base = Math.floor(totalCents / 6);
   const remainder = totalCents - base * 6;
-  // dow: 0=Sun,2=Tue,3=Wed,4=Thu,5=Fri,6=Sat -> idx 0..5
   const idx = dow === 0 ? 5 : dow - 2;
   const cents = idx >= (6 - remainder) ? base + 1 : base;
   return cents / 100;
 }
 
-/* Дневно обобщение: expense = ръчни + сметки; purchase = разпределени покупки */
 function daySummary(dateStr) {
   const income = sumTx(dateStr, 'income');
   const rawExpense = sumTx(dateStr, 'expense');
@@ -419,6 +419,8 @@ function renderLogView() {
         html += `<div class="tx-row">
           <span class="tx-cat">${escapeHtml(t.category)}</span>
           <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
+          <button class="btn-icon" data-action="edit-tx" data-id="${t.id}" title="Редакция">✏️</button>
+          <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}" title="Изтрий">✕</button>
         </div>`;
       });
       html += `</div></div>`;
@@ -447,26 +449,38 @@ function renderLogView() {
 
 /* --- Modal --- */
 function openDay(dateStr) {
-  modalState = { open: true, date: dateStr, type: 'expense' };
+  modalState = { open: true, date: dateStr, type: 'expense', editId: null };
   renderModal();
 }
 function closeModal() {
   modalState.open = false;
+  modalState.editId = null;
   const m = document.getElementById('modal');
   m.classList.add('hidden');
   m.innerHTML = '';
+}
+function startEdit(id) {
+  const tx = txById(id);
+  if (!tx) return;
+  modalState.open = true;
+  modalState.date = tx.date;
+  modalState.type = tx.type;
+  modalState.editId = id;
+  renderModal();
 }
 function renderModal() {
   const m = document.getElementById('modal');
   m.classList.remove('hidden');
   const d = parseDate(modalState.date);
   const dateLabel = `${DAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  const editingTx = modalState.editId ? txById(modalState.editId) : null;
   const filtered = txForDate(modalState.date).filter(t => t.type === modalState.type);
   let txHtml = filtered.length
-    ? filtered.map(t => `<div class="tx-row">
+    ? filtered.map(t => `<div class="tx-row ${editingTx && editingTx.id === t.id ? 'editing' : ''}">
         <span class="tx-cat">${escapeHtml(t.category)}</span>
         <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
-        <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}">✕</button>
+        <button class="btn-icon" data-action="edit-tx" data-id="${t.id}" title="Редакция">✏️</button>
+        <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}" title="Изтрий">✕</button>
       </div>`).join('')
     : '<div class="empty">Няма записи</div>';
   const recents = state.recentCategories[modalState.type] || [];
@@ -495,6 +509,19 @@ function renderModal() {
       ${mondayNote}
     </div>`;
 
+  const formAmount = editingTx ? editingTx.amount : '';
+  const formCategory = editingTx ? escapeHtml(editingTx.category) : '';
+  const dateField = editingTx
+    ? `<input type="date" name="edit-date" class="tx-date-input" value="${editingTx.date}">`
+    : '';
+  const submitText = editingTx ? '💾 Запази' : `Добави ${TX_LABELS[modalState.type].toLowerCase()}`;
+  const cancelBtn = editingTx
+    ? `<button type="button" class="btn-small" data-action="cancel-edit" style="margin-top:6px">Отказ</button>`
+    : '';
+  const editHint = editingTx
+    ? `<div class="report-note" style="margin-top:4px">Редактираш запис. Смени датата, ако искаш да го преместиш (покупките се преизчисляват по новата седмица).</div>`
+    : '';
+
   m.innerHTML = `
     <div class="modal-backdrop" data-action="close-modal"></div>
     <div class="modal-sheet">
@@ -509,11 +536,14 @@ function renderModal() {
       </div>
       <div class="tx-list">${txHtml}</div>
       <form id="add-tx-form" class="tx-form">
-        <input type="number" step="0.01" min="0.01" name="amount" placeholder="Сума £" required inputmode="decimal">
-        <input type="text" name="category" placeholder="${placeholder}" list="cat-list" autocomplete="off">
+        ${dateField}
+        <input type="number" step="0.01" min="0.01" name="amount" placeholder="Сума £" required inputmode="decimal" value="${formAmount}">
+        <input type="text" name="category" placeholder="${placeholder}" list="cat-list" autocomplete="off" value="${formCategory}">
         <datalist id="cat-list">${catList}</datalist>
-        <button type="submit" class="btn-primary">Добави ${TX_LABELS[modalState.type].toLowerCase()}</button>
+        <button type="submit" class="btn-primary">${submitText}</button>
+        ${cancelBtn}
       </form>
+      ${editHint}
       ${breakdownHtml}
     </div>`;
 }
@@ -567,7 +597,12 @@ document.addEventListener('click', e => {
   if (lt) { currentLogType = lt.dataset.logType; render(); return; }
 
   const mt = e.target.closest('[data-modal-type]');
-  if (mt) { modalState.type = mt.dataset.modalType; renderModal(); return; }
+  if (mt) {
+    modalState.type = mt.dataset.modalType;
+    modalState.editId = null; // смяна на таб отменя редакцията
+    renderModal();
+    return;
+  }
 
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
@@ -578,6 +613,8 @@ document.addEventListener('click', e => {
   else if (action === 'next-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1); render(); }
   else if (action === 'open-day') { openDay(btn.dataset.date); }
   else if (action === 'close-modal') { closeModal(); }
+  else if (action === 'edit-tx') { startEdit(btn.dataset.id); }
+  else if (action === 'cancel-edit') { modalState.editId = null; renderModal(); }
   else if (action === 'add-bill') {
     state.bills.push({ id: uid(), name: 'Нова сметка', forecast: 0, actuals: {} });
     saveState(); render();
@@ -590,7 +627,9 @@ document.addEventListener('click', e => {
   }
   else if (action === 'delete-tx') {
     state.transactions = state.transactions.filter(t => t.id !== btn.dataset.id);
-    saveState(); renderModal(); render();
+    saveState();
+    if (modalState.open) renderModal();
+    render();
   }
   else if (action === 'copy-actual-forecast') {
     const b = state.bills.find(x => x.id === btn.dataset.id);
@@ -640,6 +679,27 @@ document.addEventListener('submit', e => {
   const amount = parseFloat(fd.get('amount'));
   const category = (fd.get('category') || '').trim();
   if (!amount || amount <= 0) return;
+
+  if (modalState.editId) {
+    const tx = txById(modalState.editId);
+    if (!tx) { modalState.editId = null; renderModal(); return; }
+    const oldDate = tx.date;
+    const newDate = fd.get('edit-date') || oldDate;
+    tx.amount = amount;
+    tx.category = category || TX_LABELS[tx.type];
+    tx.date = newDate;
+    if (category) updateRecentCategory(tx.type, category);
+    saveState();
+    modalState.editId = null;
+    if (newDate !== oldDate) {
+      closeModal();
+    } else {
+      renderModal();
+    }
+    render();
+    return;
+  }
+
   state.transactions.push({
     id: uid(),
     date: modalState.date,
@@ -647,16 +707,26 @@ document.addEventListener('submit', e => {
     amount,
     category: category || TX_LABELS[modalState.type]
   });
-  if (category) {
-    const arr = state.recentCategories[modalState.type] || [];
-    state.recentCategories[modalState.type] = [category, ...arr.filter(c => c !== category)].slice(0, 5);
-  }
+  if (category) updateRecentCategory(modalState.type, category);
   saveState();
   e.target.querySelector('[name="amount"]').value = '';
   e.target.querySelector('[name="category"]').value = '';
   renderModal();
   render();
 });
+
+/* --- Small extra styles за редакция (без да пипаме style.css) --- */
+(function ensureEditStyles() {
+  if (document.getElementById('edit-extra-styles')) return;
+  const s = document.createElement('style');
+  s.id = 'edit-extra-styles';
+  s.textContent = `
+    .tx-date-input { padding:10px; border-radius:8px; border:1px solid var(--border, #444);
+      background:transparent; color:inherit; font-size:14px; width:100%; box-sizing:border-box; }
+    .tx-row.editing { background: rgba(255,193,7,.12); border-radius:6px; }
+  `;
+  document.head.appendChild(s);
+})();
 
 /* --- Init --- */
 initTheme();
