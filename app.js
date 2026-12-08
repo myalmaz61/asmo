@@ -432,6 +432,8 @@ function updateBillsView() {
 
 function renderReportView() {
   const isWeek = currentReportType === 'week';
+  const isMonth = currentReportType === 'month';
+  const isArchive = currentReportType === 'archive';
   let body;
   if (isWeek) {
     const start = currentWeekStart, end = addDays(start, 6), s = weekSummary(start);
@@ -465,7 +467,7 @@ function renderReportView() {
       </table>
       ${renderWeeklyChart(s)}
       <div class="report-note">Разх. = ръчни разходи + сметки (разпределени без пн). Покуп. = разпределени по вт–нд на седмицата (с точно разпределени стотинки, за да съвпада сборът).</div>`;
-  } else {
+  } else if (isMonth) {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
     let billRows = state.bills.map(b => `<tr><td>${escapeHtml(b.name)}</td><td class="r">${fmtGBP(billAmountForMonth(b, y, m))}</td></tr>`).join('');
     if (!billRows) billRows = '<tr><td colspan="2" class="empty">няма сметки</td></tr>';
@@ -508,11 +510,14 @@ function renderReportView() {
         <tbody>${dayRows}</tbody>
       </table>
       <div class="report-note">Покупките се разпределят по вт–нд на съответната седмица. Стотинките се разпределят точно, за да съвпадат сборовете.</div>`;
+  } else {
+    body = renderArchiveView();
   }
   return `
     <div class="report-tabs">
       <button data-report-type="week" class="${isWeek?'active':''}">Седмичен Z</button>
-      <button data-report-type="month" class="${!isWeek?'active':''}">Месечен Z</button>
+      <button data-report-type="month" class="${isMonth?'active':''}">Месечен Z</button>
+      <button data-report-type="archive" class="${isArchive?'active':''}">Архив</button>
     </div>
     ${body}
     <div class="backup-bar">
@@ -520,6 +525,62 @@ function renderReportView() {
       <button class="btn-small" data-action="import-json">📥 Импорт</button>
     </div>
     <input type="file" id="import-file" accept="application/json" style="display:none">`;
+}
+
+function renderArchiveView() {
+  const monthsSet = new Set();
+  state.transactions.forEach(t => {
+    const d = parseDate(t.date);
+    monthsSet.add(monthKey(d.getFullYear(), d.getMonth()));
+  });
+  state.bills.forEach(b => {
+    if (b.actuals) Object.keys(b.actuals).forEach(k => monthsSet.add(k));
+  });
+
+  const keys = Array.from(monthsSet).sort().reverse();
+
+  if (!keys.length) {
+    return '<div class="empty">Все още няма данни за архив.<br>Добави първия си запис от таб „Седмица".</div>';
+  }
+
+  let totalIncome = 0, totalExpense = 0, totalPurchase = 0;
+  let rows = '';
+  keys.forEach(key => {
+    const [y, m] = key.split('-').map(Number);
+    const s = monthSummary(y, m - 1);
+    totalIncome += s.income;
+    totalExpense += s.expense;
+    totalPurchase += s.purchase;
+    rows += `<tr data-action="open-month" data-key="${key}" style="cursor:pointer">
+      <td><strong>${MONTHS[m-1]} ${y}</strong> <span style="color:var(--muted)">›</span></td>
+      <td class="r in">${s.income ? fmtGBP(s.income) : '—'}</td>
+      <td class="r out">${s.expense ? fmtGBP(s.expense) : '—'}</td>
+      <td class="r pur">${s.purchase ? fmtGBP(s.purchase) : '—'}</td>
+      <td class="r net">${fmtGBP(s.net)}</td>
+    </tr>`;
+  });
+  const totalNet = totalIncome - totalExpense - totalPurchase;
+
+  return `
+    <h3>Обобщение по месеци (${keys.length})</h3>
+    <table class="report-table">
+      <thead><tr>
+        <th>Месец</th>
+        <th class="r">Прих.</th>
+        <th class="r">Разх.</th>
+        <th class="r">Покуп.</th>
+        <th class="r">Рез.</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr>
+        <th>Общо</th>
+        <th class="r in">${fmtGBP(totalIncome)}</th>
+        <th class="r out">${fmtGBP(totalExpense)}</th>
+        <th class="r pur">${fmtGBP(totalPurchase)}</th>
+        <th class="r net">${fmtGBP(totalNet)}</th>
+      </tr></tfoot>
+    </table>
+    <div class="report-note">Докосни месец, за да отвориш пълния му Z отчет. Показват се само месеци с поне един запис или потвърдена сметка.</div>`;
 }
 
 function renderLogView() {
@@ -750,6 +811,12 @@ document.addEventListener('click', e => {
   else if (action === 'prev-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1); render(); }
   else if (action === 'next-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1); render(); }
   else if (action === 'open-day') { openDay(btn.dataset.date); }
+  else if (action === 'open-month') {
+    const [y, m] = btn.dataset.key.split('-').map(Number);
+    currentMonthStart = new Date(y, m - 1, 1);
+    currentReportType = 'month';
+    render();
+  }
   else if (action === 'close-modal') { closeModal(); }
   else if (action === 'edit-tx') { startEdit(btn.dataset.id); }
   else if (action === 'cancel-edit') { modalState.editId = null; renderModal(); }
@@ -776,7 +843,7 @@ document.addEventListener('click', e => {
     if (b && b.actuals && b.actuals[key] != null) {
       b.forecast = Number(b.actuals[key]);
       saveState(); render();
-      alert(`Прогнозата за „${b.name}“ е обновена на ${fmtGBP(b.forecast)}.`);
+      alert(`Прогнозата за „${b.name}" е обновена на ${fmtGBP(b.forecast)}.`);
     }
   }
   else if (action === 'export-json') { exportJson(); }
