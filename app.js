@@ -68,6 +68,7 @@ let currentWeekStart = mondayOf(new Date());
 let currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
 let currentReportType = 'week';
 let currentLogType = 'all';
+let currentLogSearch = '';
 let modalState = { open: false, date: null, type: 'expense', editId: null };
 
 function loadState() {
@@ -583,14 +584,26 @@ function renderArchiveView() {
     <div class="report-note">Докосни месец, за да отвориш пълния му Z отчет. Показват се само месеци с поне един запис или потвърдена сметка.</div>`;
 }
 
+function renderLogSearchBar() {
+  const q = currentLogSearch;
+  return `<div style="display:flex;gap:6px;margin:8px 0 4px;align-items:center">
+    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
+    ${q ? `<button type="button" class="btn-icon" data-action="clear-log-search" title="Изчисти търсенето" aria-label="Изчисти търсенето">✕</button>` : ''}
+  </div>`;
+}
+
 function renderLogView() {
   const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
-  const filtered = state.transactions.filter(t => {
+  const q = currentLogSearch.trim().toLowerCase();
+
+  const monthTx = state.transactions.filter(t => {
     const d = parseDate(t.date);
-    if (d.getFullYear() !== y || d.getMonth() !== m) return false;
-    if (currentLogType !== 'all' && t.type !== currentLogType) return false;
-    return true;
+    return d.getFullYear() === y && d.getMonth() === m;
   });
+  const typeFiltered = monthTx.filter(t => currentLogType === 'all' || t.type === currentLogType);
+  const filtered = q
+    ? typeFiltered.filter(t => (t.category || '').toLowerCase().includes(q))
+    : typeFiltered;
 
   const weeks = {};
   filtered.forEach(t => {
@@ -627,7 +640,14 @@ function renderLogView() {
     html += `</div>`;
   });
 
-  if (!weekStarts.length) {
+  let statusNote = '';
+  if (q) {
+    if (filtered.length === 0) {
+      statusNote = `<div class="report-note" style="margin:8px 0">Няма съвпадения за <strong>„${escapeHtml(currentLogSearch.trim())}"</strong> в ${MONTHS[m]} ${y}. Пробвай в друг месец или изчисти търсенето.</div>`;
+    } else {
+      statusNote = `<div class="report-note" style="margin:8px 0">Показани <strong>${filtered.length}</strong> от <strong>${typeFiltered.length}</strong> записа в ${MONTHS[m]} ${y}.</div>`;
+    }
+  } else if (!filtered.length) {
     html = '<div class="empty">Няма записи за този месец.</div>';
   }
 
@@ -637,12 +657,14 @@ function renderLogView() {
       <span class="month-label">${MONTHS[m]} ${y}</span>
       <button data-action="next-month">▶</button>
     </div>
+    ${renderLogSearchBar()}
     <div class="report-tabs">
       <button data-log-type="all" class="${currentLogType==='all'?'active':''}">Всички</button>
       <button data-log-type="income" class="${currentLogType==='income'?'active':''}">Приходи</button>
       <button data-log-type="expense" class="${currentLogType==='expense'?'active':''}">Разходи</button>
       <button data-log-type="purchase" class="${currentLogType==='purchase'?'active':''}">Покупки</button>
     </div>
+    ${statusNote}
     ${html}`;
 }
 
@@ -820,6 +842,12 @@ document.addEventListener('click', e => {
   else if (action === 'close-modal') { closeModal(); }
   else if (action === 'edit-tx') { startEdit(btn.dataset.id); }
   else if (action === 'cancel-edit') { modalState.editId = null; renderModal(); }
+  else if (action === 'clear-log-search') {
+    currentLogSearch = '';
+    render();
+    const inp = document.getElementById('log-search');
+    if (inp) inp.focus();
+  }
   else if (action === 'add-bill') {
     state.bills.push({ id: uid(), name: 'Нова сметка', forecast: 0, actuals: {} });
     saveState(); render();
@@ -848,6 +876,20 @@ document.addEventListener('click', e => {
   }
   else if (action === 'export-json') { exportJson(); }
   else if (action === 'import-json') { document.getElementById('import-file').click(); }
+});
+
+/* --- Live search input --- */
+document.addEventListener('input', e => {
+  if (e.target.id !== 'log-search') return;
+  const selStart = e.target.selectionStart;
+  const selEnd = e.target.selectionEnd;
+  currentLogSearch = e.target.value;
+  render();
+  const inp = document.getElementById('log-search');
+  if (inp) {
+    inp.focus();
+    try { inp.setSelectionRange(selStart, selEnd); } catch(_) {}
+  }
 });
 
 document.addEventListener('change', e => {
