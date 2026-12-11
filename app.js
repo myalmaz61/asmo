@@ -985,7 +985,7 @@ document.addEventListener('submit', e => {
   }
 
   state.transactions.push({
-    id: uuid(),
+    id: uid(),
     date: modalState.date,
     type: modalState.type,
     amount,
