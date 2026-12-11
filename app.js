@@ -203,6 +203,39 @@ function billMetaHtml(bill, y, m) {
     ` · Дневна част: <strong>${dailyText}</strong> · Дни без пн: ${work}/${daysInMonth(y,m)}`;
 }
 
+/* --- Comparison helpers --- */
+function deltaHtml(current, previous, invert = false) {
+  const prevAbs = Math.abs(previous);
+  const currAbs = Math.abs(current);
+  if (prevAbs < 0.005 && currAbs < 0.005) return '';
+  if (prevAbs < 0.005) {
+    return `<div style="font-size:11px;font-weight:600;margin-top:2px;color:var(--muted,#6b7280)" title="Няма данни за предходния период">ново</div>`;
+  }
+  const diff = current - previous;
+  if (Math.abs(diff) < 0.005) {
+    return `<div style="font-size:11px;font-weight:600;margin-top:2px;color:var(--muted,#6b7280)" title="Без промяна">= 0%</div>`;
+  }
+  const pct = (diff / prevAbs) * 100;
+  const isUp = diff > 0;
+  const isGood = invert ? !isUp : isUp;
+  const arrow = isUp ? '↑' : '↓';
+  const color = isGood ? 'var(--income,#16a34a)' : 'var(--expense,#dc2626)';
+  let pctStr;
+  if (Math.abs(pct) > 999) pctStr = '>999%';
+  else if (Math.abs(pct) < 0.05) pctStr = '≈0%';
+  else pctStr = Math.abs(pct).toFixed(1) + '%';
+  const absSign = isUp ? '+' : '−';
+  return `<div style="font-size:11px;font-weight:600;margin-top:2px;color:${color}" title="${absSign}${fmtGBP(Math.abs(diff))}">${arrow} ${pctStr}</div>`;
+}
+
+function sumCardHtml(label, valueHtml, valueClass, deltaHtmlStr) {
+  return `<div class="sum-card">
+    <div class="label">${label}</div>
+    <div class="value ${valueClass}">${valueHtml}</div>
+    ${deltaHtmlStr}
+  </div>`;
+}
+
 /* --- Charts (SVG) --- */
 function svgBars(items) {
   const W = 320, H = 200;
@@ -346,6 +379,7 @@ function render() {
 function renderWeekView() {
   const start = currentWeekStart, end = addDays(start, 6);
   const s = weekSummary(start);
+  const prevS = weekSummary(addDays(start, -7));
   let daysHtml = '';
   for (let i = 0; i < 7; i++) {
     const d = addDays(start, i), ds = ymd(d), sum = daySummary(ds);
@@ -372,10 +406,10 @@ function renderWeekView() {
       <button data-action="next-week">▶</button>
     </div>
     <div class="summary-grid">
-      <div class="sum-card"><div class="label">Приходи</div><div class="value in">${fmtGBP(s.income)}</div></div>
-      <div class="sum-card"><div class="label">Разходи</div><div class="value out">${fmtGBP(s.expense)}</div></div>
-      <div class="sum-card"><div class="label">Резултат</div><div class="value net ${s.net<0?'neg':''}">${fmtGBP(s.net)}</div></div>
-      <div class="sum-card"><div class="label">🛒 Покупки</div><div class="value pur">${fmtGBP(s.purchase)}</div></div>
+      ${sumCardHtml('Приходи', fmtGBP(s.income), 'in', deltaHtml(s.income, prevS.income, false))}
+      ${sumCardHtml('Разходи', fmtGBP(s.expense), 'out', deltaHtml(s.expense, prevS.expense, true))}
+      ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + (s.net<0?'neg':''), deltaHtml(s.net, prevS.net, false))}
+      ${sumCardHtml('🛒 Покупки', fmtGBP(s.purchase), 'pur', deltaHtml(s.purchase, prevS.purchase, true))}
     </div>
     <div class="days-list">${daysHtml}</div>`;
 }
@@ -470,6 +504,9 @@ function renderReportView() {
       <div class="report-note">Разх. = ръчни разходи + сметки (разпределени без пн). Покуп. = разпределени по вт–нд на седмицата (с точно разпределени стотинки, за да съвпада сборът).</div>`;
   } else if (isMonth) {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
+    let pm = m - 1, py = y;
+    if (pm < 0) { pm = 11; py--; }
+    const prevS = monthSummary(py, pm);
     let billRows = state.bills.map(b => `<tr><td>${escapeHtml(b.name)}</td><td class="r">${fmtGBP(billAmountForMonth(b, y, m))}</td></tr>`).join('');
     if (!billRows) billRows = '<tr><td colspan="2" class="empty">няма сметки</td></tr>';
     let dayRows = '';
@@ -494,10 +531,10 @@ function renderReportView() {
       </div>
       <h3>Обобщение</h3>
       <div class="summary-grid">
-        <div class="sum-card"><div class="label">Приходи</div><div class="value in">${fmtGBP(s.income)}</div></div>
-        <div class="sum-card"><div class="label">Разходи</div><div class="value out">${fmtGBP(s.expense)}</div></div>
-        <div class="sum-card"><div class="label">Резултат</div><div class="value net ${s.net<0?'neg':''}">${fmtGBP(s.net)}</div></div>
-        <div class="sum-card"><div class="label">🛒 Покупки</div><div class="value pur">${fmtGBP(s.purchase)}</div></div>
+        ${sumCardHtml('Приходи', fmtGBP(s.income), 'in', deltaHtml(s.income, prevS.income, false))}
+        ${sumCardHtml('Разходи', fmtGBP(s.expense), 'out', deltaHtml(s.expense, prevS.expense, true))}
+        ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + (s.net<0?'neg':''), deltaHtml(s.net, prevS.net, false))}
+        ${sumCardHtml('🛒 Покупки', fmtGBP(s.purchase), 'pur', deltaHtml(s.purchase, prevS.purchase, true))}
       </div>
       ${renderMonthlyChart(y, m)}
       <h3>Сметки за месеца</h3>
@@ -948,7 +985,7 @@ document.addEventListener('submit', e => {
   }
 
   state.transactions.push({
-    id: uid(),
+    id: uuid(),
     date: modalState.date,
     type: modalState.type,
     amount,
