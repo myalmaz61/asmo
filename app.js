@@ -70,6 +70,7 @@ let currentReportType = 'week';
 let currentLogType = 'all';
 let currentLogSearch = '';
 let modalState = { open: false, date: null, type: 'expense', editId: null };
+let textExportState = { open: false, text: '' };
 
 function loadState() {
   try {
@@ -294,6 +295,164 @@ function renderBudgetSection(y, m, s) {
     </div>
     ${!hasAny ? '<div class="report-note" style="margin-top:8px">Задай бюджет, за да видиш колко остава до края на месеца. Сравнява се с реалните разходи (вкл. сметки) и разпределените покупки.</div>' : ''}
   </div>`;
+}
+
+/* --- Text report generators --- */
+function generateWeekReportText(start) {
+  const end = addDays(start, 6);
+  const s = weekSummary(start);
+  const lines = [];
+  lines.push(`📊 Седмичен отчет · ${formatWeekLabel(start, end)}`);
+  lines.push('');
+  lines.push(`💵 Приходи: ${fmtGBP(s.income)}`);
+  lines.push(`💸 Разходи: −${fmtGBP(s.expense)}`);
+  lines.push(`🛒 Покупки: −${fmtGBP(s.purchase)}`);
+  lines.push('━━━━━━━━━━━━━━━');
+  lines.push(`📈 Резултат: ${s.net >= 0 ? '+' : ''}${fmtGBP(s.net)}`);
+
+  const daysWithData = [];
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(start, i);
+    const ds = ymd(d);
+    const sum = daySummary(ds);
+    const isMonday = d.getDay() === 1;
+    const hasData = sum.income || sum.expense || sum.purchase;
+    if (!hasData && !isMonday) continue;
+    daysWithData.push({ d, sum, isMonday, hasData });
+  }
+
+  if (daysWithData.length) {
+    lines.push('');
+    lines.push('По дни:');
+    daysWithData.forEach(({ d, sum, isMonday, hasData }) => {
+      const dayName = DAYS_SHORT[d.getDay()];
+      const dateStr = `${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}`;
+      if (!hasData && isMonday) {
+        lines.push(`  ${dayName} ${dateStr} — почивка`);
+        return;
+      }
+      const parts = [];
+      if (sum.income) parts.push(`+${fmtGBP(sum.income)}`);
+      if (sum.expense) parts.push(`−${fmtGBP(sum.expense)}`);
+      if (sum.purchase) parts.push(`🛒${fmtGBP(sum.purchase)}`);
+      parts.push(`=${fmtGBP(sum.net)}`);
+      lines.push(`  ${dayName} ${dateStr}  ${parts.join('  ')}`);
+    });
+  }
+
+  return lines.join('\n');
+}
+
+function generateMonthReportText(y, m) {
+  const s = monthSummary(y, m);
+  const lines = [];
+  lines.push(`📊 Месечен отчет · ${MONTHS[m]} ${y}`);
+  lines.push('');
+  lines.push(`💵 Приходи: ${fmtGBP(s.income)}`);
+  lines.push(`💸 Разходи: −${fmtGBP(s.expense)}`);
+  lines.push(`🛒 Покупки: −${fmtGBP(s.purchase)}`);
+  lines.push('━━━━━━━━━━━━━━━');
+  lines.push(`📈 Резултат: ${s.net >= 0 ? '+' : ''}${fmtGBP(s.net)}`);
+
+  const activeBills = state.bills.filter(b => billAmountForMonth(b, y, m) > 0);
+  if (activeBills.length) {
+    lines.push('');
+    lines.push('Сметки:');
+    activeBills.forEach(b => {
+      lines.push(`  • ${b.name}: ${fmtGBP(billAmountForMonth(b, y, m))}`);
+    });
+  }
+
+  const expBudget = getBudget(y, m, 'expense');
+  const purBudget = getBudget(y, m, 'purchase');
+  if (expBudget > 0 || purBudget > 0) {
+    lines.push('');
+    lines.push('Бюджет:');
+    if (expBudget > 0) {
+      const over = s.expense > expBudget;
+      const pct = Math.round((s.expense / expBudget) * 100);
+      const status = over
+        ? `над бюджет с ${fmtGBP(s.expense - expBudget)}`
+        : `остават ${fmtGBP(expBudget - s.expense)}`;
+      lines.push(`  • Разходи: ${fmtGBP(s.expense)} / ${fmtGBP(expBudget)} (${pct}%) — ${status}`);
+    }
+    if (purBudget > 0) {
+      const over = s.purchase > purBudget;
+      const pct = Math.round((s.purchase / purBudget) * 100);
+      const status = over
+        ? `над бюджет с ${fmtGBP(s.purchase - purBudget)}`
+        : `остават ${fmtGBP(purBudget - s.purchase)}`;
+      lines.push(`  • Покупки: ${fmtGBP(s.purchase)} / ${fmtGBP(purBudget)} (${pct}%) — ${status}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+/* --- Text export modal --- */
+function openTextExport(text) {
+  if (modalState.open) closeModal();
+  textExportState = { open: true, text };
+  renderTextExportModal();
+}
+function closeTextExport() {
+  textExportState = { open: false, text: '' };
+  const m = document.getElementById('modal');
+  if (!m) return;
+  m.classList.add('hidden');
+  m.innerHTML = '';
+}
+function renderTextExportModal() {
+  const m = document.getElementById('modal');
+  m.classList.remove('hidden');
+  m.innerHTML = `
+    <div class="modal-backdrop" data-action="close-text-export"></div>
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>📋 Текст за копиране</h2>
+        <button class="btn-icon" data-action="close-text-export">✕</button>
+      </div>
+      <p style="font-size:13px;color:var(--muted,#6b7280);margin:0 0 8px">
+        Маркирай текста и го копирай, или натисни бутона по-долу.
+      </p>
+      <textarea id="text-export-area" readonly style="width:100%;min-height:300px;max-height:60vh;padding:10px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;box-sizing:border-box;resize:vertical">${escapeHtml(textExportState.text)}</textarea>
+      <button class="btn-primary" data-action="try-copy" style="margin-top:10px">📋 Копирай</button>
+      <div id="copy-status" style="font-size:13px;margin-top:8px;font-weight:600;min-height:18px"></div>
+    </div>`;
+  const ta = document.getElementById('text-export-area');
+  if (ta) {
+    ta.focus();
+    try { ta.select(); } catch(_) {}
+  }
+}
+async function tryCopyText() {
+  const status = document.getElementById('copy-status');
+  const setStatus = (msg, ok) => {
+    if (status) {
+      status.textContent = msg;
+      status.style.color = ok ? 'var(--income,#16a34a)' : 'var(--expense,#dc2626)';
+    }
+  };
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(textExportState.text);
+      setStatus('✅ Копирано в клипборда!', true);
+      return;
+    }
+    throw new Error('no clipboard api');
+  } catch(e) {
+    const ta = document.getElementById('text-export-area');
+    if (!ta) { setStatus('Не може да се копира.', false); return; }
+    ta.focus();
+    try { ta.select(); } catch(_) {}
+    try {
+      const ok = document.execCommand('copy');
+      if (ok) setStatus('✅ Копирано в клипборда!', true);
+      else setStatus('Маркирай текста и го копирай ръчно.', false);
+    } catch(e2) {
+      setStatus('Маркирай текста и го копирай ръчно.', false);
+    }
+  }
 }
 
 /* --- Charts (SVG) --- */
@@ -549,6 +708,9 @@ function renderReportView() {
         <span class="week-label">${formatWeekLabel(start, end)}</span>
         <button data-action="next-week">▶</button>
       </div>
+      <div style="text-align:right;margin-bottom:8px">
+        <button class="btn-small" data-action="copy-week-text">📋 Копирай текст</button>
+      </div>
       <table class="report-table">
         <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Покуп.</th><th class="r">Рез.</th></tr></thead>
         <tbody>${rows}</tbody>
@@ -588,6 +750,9 @@ function renderReportView() {
         <button data-action="prev-month">◀</button>
         <span class="month-label">${MONTHS[m]} ${y}</span>
         <button data-action="next-month">▶</button>
+      </div>
+      <div style="text-align:right;margin-bottom:8px">
+        <button class="btn-small" data-action="copy-month-text">📋 Копирай текст</button>
       </div>
       <h3>Обобщение</h3>
       <div class="summary-grid">
@@ -985,6 +1150,14 @@ document.addEventListener('click', e => {
       alert(`Прогнозата за „${b.name}" е обновена на ${fmtGBP(b.forecast)}.`);
     }
   }
+  else if (action === 'copy-week-text') {
+    openTextExport(generateWeekReportText(currentWeekStart));
+  }
+  else if (action === 'copy-month-text') {
+    openTextExport(generateMonthReportText(currentMonthStart.getFullYear(), currentMonthStart.getMonth()));
+  }
+  else if (action === 'close-text-export') { closeTextExport(); }
+  else if (action === 'try-copy') { tryCopyText(); }
   else if (action === 'export-json') { exportJson(); }
   else if (action === 'import-json') { document.getElementById('import-file').click(); }
 });
