@@ -685,7 +685,7 @@ function renderArchiveView() {
 function renderLogSearchBar() {
   const q = currentLogSearch;
   return `<div style="display:flex;gap:6px;margin:8px 0 4px;align-items:center">
-    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
+    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория или бележка…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
     ${q ? `<button type="button" class="btn-icon" data-action="clear-log-search" title="Изчисти търсенето" aria-label="Изчисти търсенето">✕</button>` : ''}
   </div>`;
 }
@@ -700,7 +700,9 @@ function renderLogView() {
   });
   const typeFiltered = monthTx.filter(t => currentLogType === 'all' || t.type === currentLogType);
   const filtered = q
-    ? typeFiltered.filter(t => (t.category || '').toLowerCase().includes(q))
+    ? typeFiltered.filter(t =>
+        (t.category || '').toLowerCase().includes(q) ||
+        (t.note || '').toLowerCase().includes(q))
     : typeFiltered;
 
   const weeks = {};
@@ -726,8 +728,11 @@ function renderLogView() {
         <div class="log-day-header">${DAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}</div>
         <div class="tx-list">`;
       txs.forEach(t => {
+        const noteHtml = t.note
+          ? `<span style="display:block;font-size:11px;color:var(--muted,#6b7280);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
+          : '';
         html += `<div class="tx-row">
-          <span class="tx-cat">${escapeHtml(t.category)}</span>
+          <span class="tx-cat">${escapeHtml(t.category)}${noteHtml}</span>
           <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
           <button class="btn-icon" data-action="edit-tx" data-id="${t.id}" title="Редакция">✏️</button>
           <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}" title="Изтрий">✕</button>
@@ -795,12 +800,17 @@ function renderModal() {
   const editingTx = modalState.editId ? txById(modalState.editId) : null;
   const filtered = txForDate(modalState.date).filter(t => t.type === modalState.type);
   let txHtml = filtered.length
-    ? filtered.map(t => `<div class="tx-row ${editingTx && editingTx.id === t.id ? 'editing' : ''}">
-        <span class="tx-cat">${escapeHtml(t.category)}</span>
-        <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
-        <button class="btn-icon" data-action="edit-tx" data-id="${t.id}" title="Редакция">✏️</button>
-        <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}" title="Изтрий">✕</button>
-      </div>`).join('')
+    ? filtered.map(t => {
+        const noteHtml = t.note
+          ? `<span style="display:block;font-size:11px;color:var(--muted,#6b7280);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
+          : '';
+        return `<div class="tx-row ${editingTx && editingTx.id === t.id ? 'editing' : ''}">
+          <span class="tx-cat">${escapeHtml(t.category)}${noteHtml}</span>
+          <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
+          <button class="btn-icon" data-action="edit-tx" data-id="${t.id}" title="Редакция">✏️</button>
+          <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}" title="Изтрий">✕</button>
+        </div>`;
+      }).join('')
     : '<div class="empty">Няма записи</div>';
   const recents = state.recentCategories[modalState.type] || [];
   const catList = recents.map(c => `<option value="${escapeHtml(c)}">`).join('');
@@ -830,6 +840,7 @@ function renderModal() {
 
   const formAmount = editingTx ? editingTx.amount : '';
   const formCategory = editingTx ? escapeHtml(editingTx.category) : '';
+  const formNote = editingTx && editingTx.note ? escapeHtml(editingTx.note) : '';
   const dateField = editingTx
     ? `<input type="date" name="edit-date" class="tx-date-input" value="${editingTx.date}">`
     : '';
@@ -859,6 +870,7 @@ function renderModal() {
         <input type="number" step="0.01" min="0.01" name="amount" placeholder="Сума £" required inputmode="decimal" value="${formAmount}">
         <input type="text" name="category" placeholder="${placeholder}" list="cat-list" autocomplete="off" value="${formCategory}">
         <datalist id="cat-list">${catList}</datalist>
+        <input type="text" name="note" placeholder="Бележка (по избор)" maxlength="200" autocomplete="off" value="${formNote}">
         <button type="submit" class="btn-primary">${submitText}</button>
         ${cancelBtn}
       </form>
@@ -1033,6 +1045,7 @@ document.addEventListener('submit', e => {
   const fd = new FormData(e.target);
   const amount = parseFloat(fd.get('amount'));
   const category = (fd.get('category') || '').trim();
+  const note = (fd.get('note') || '').trim().slice(0, 200);
   if (!amount || amount <= 0) return;
 
   if (modalState.editId) {
@@ -1042,6 +1055,7 @@ document.addEventListener('submit', e => {
     const newDate = fd.get('edit-date') || oldDate;
     tx.amount = amount;
     tx.category = category || TX_LABELS[tx.type];
+    tx.note = note;
     tx.date = newDate;
     if (category) updateRecentCategory(tx.type, category);
     saveState();
@@ -1060,12 +1074,14 @@ document.addEventListener('submit', e => {
     date: modalState.date,
     type: modalState.type,
     amount,
-    category: category || TX_LABELS[modalState.type]
+    category: category || TX_LABELS[modalState.type],
+    note
   });
   if (category) updateRecentCategory(modalState.type, category);
   saveState();
   e.target.querySelector('[name="amount"]').value = '';
   e.target.querySelector('[name="category"]').value = '';
+  e.target.querySelector('[name="note"]').value = '';
   renderModal();
   render();
 });
