@@ -78,6 +78,7 @@ function loadState() {
       const s = JSON.parse(raw);
       s.bills = s.bills || [];
       s.transactions = s.transactions || [];
+      s.budgets = s.budgets || {};
       s.recentCategories = s.recentCategories || {};
       s.recentCategories.income = s.recentCategories.income || [];
       s.recentCategories.expense = s.recentCategories.expense || [];
@@ -85,7 +86,7 @@ function loadState() {
       return s;
     }
   } catch(e) {}
-  return { version: 3, bills: [], transactions: [], recentCategories: { income: [], expense: [], purchase: [] } };
+  return { version: 3, bills: [], transactions: [], budgets: {}, recentCategories: { income: [], expense: [], purchase: [] } };
 }
 function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 
@@ -95,6 +96,20 @@ function updateRecentCategory(type, category) {
   if (!category) return;
   const arr = state.recentCategories[type] || [];
   state.recentCategories[type] = [category, ...arr.filter(c => c !== category)].slice(0, 5);
+}
+function getBudget(y, m, type) {
+  const key = monthKey(y, m);
+  const b = state.budgets && state.budgets[key];
+  return b && b[type] != null ? Number(b[type]) : 0;
+}
+function setBudget(y, m, type, val) {
+  const key = monthKey(y, m);
+  if (!state.budgets) state.budgets = {};
+  if (!state.budgets[key]) state.budgets[key] = {};
+  if (val == null || isNaN(val) || val <= 0) delete state.budgets[key][type];
+  else state.budgets[key][type] = Math.round(Number(val) * 100) / 100;
+  if (Object.keys(state.budgets[key]).length === 0) delete state.budgets[key];
+  saveState();
 }
 
 /* --- Bill calculations --- */
@@ -233,6 +248,51 @@ function sumCardHtml(label, valueHtml, valueClass, deltaHtmlStr) {
     <div class="label">${label}</div>
     <div class="value ${valueClass}">${valueHtml}</div>
     ${deltaHtmlStr}
+  </div>`;
+}
+
+/* --- Budget section --- */
+function renderBudgetSection(y, m, s) {
+  const expBudget = getBudget(y, m, 'expense');
+  const purBudget = getBudget(y, m, 'purchase');
+  const hasAny = expBudget > 0 || purBudget > 0;
+
+  function bar(actual, budget) {
+    if (budget <= 0) return '';
+    const pct = Math.min(100, (actual / budget) * 100);
+    const over = actual > budget;
+    const warn = !over && actual > budget * 0.8;
+    const color = over ? 'var(--expense,#dc2626)' : warn ? '#d97706' : 'var(--income,#16a34a)';
+    return `<div style="margin-top:6px">
+      <div style="height:8px;background:var(--border,#e5e7eb);border-radius:4px;overflow:hidden">
+        <div style="height:100%;width:${pct}%;background:${color};transition:width 0.2s"></div>
+      </div>
+      <div style="font-size:11px;margin-top:2px;color:${color};font-weight:600">
+        ${over ? `Над бюджет с ${fmtGBP(actual - budget)}` : `Остават ${fmtGBP(budget - actual)}`}
+      </div>
+    </div>`;
+  }
+
+  function budgetInput(type, val, label) {
+    return `<label style="display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px">
+      <span>${label}</span>
+      <span style="display:flex;align-items:center">£<input type="number" step="0.01" min="0" inputmode="decimal" data-budget="${type}" data-y="${y}" data-m="${m}" value="${val || ''}" placeholder="0" style="width:90px;margin-left:4px;padding:4px 8px;border-radius:6px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:13px;text-align:right"></span>
+    </label>`;
+  }
+
+  return `<div class="budget-section">
+    <h3>Бюджет за ${MONTHS[m]} ${y}</h3>
+    <div style="display:grid;gap:10px">
+      <div>
+        ${budgetInput('expense', expBudget, 'Разходи')}
+        ${bar(s.expense, expBudget)}
+      </div>
+      <div>
+        ${budgetInput('purchase', purBudget, 'Покупки')}
+        ${bar(s.purchase, purBudget)}
+      </div>
+    </div>
+    ${!hasAny ? '<div class="report-note" style="margin-top:8px">Задай бюджет, за да видиш колко остава до края на месеца. Сравнява се с реалните разходи (вкл. сметки) и разпределените покупки.</div>' : ''}
   </div>`;
 }
 
@@ -536,6 +596,7 @@ function renderReportView() {
         ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + (s.net<0?'neg':''), deltaHtml(s.net, prevS.net, false))}
         ${sumCardHtml('🛒 Покупки', fmtGBP(s.purchase), 'pur', deltaHtml(s.purchase, prevS.purchase, true))}
       </div>
+      ${renderBudgetSection(y, m, s)}
       ${renderMonthlyChart(y, m)}
       <h3>Сметки за месеца</h3>
       <table class="report-table">
@@ -827,6 +888,7 @@ function importJson(file) {
         alert('Невалиден файл.'); return;
       }
       if (!confirm('Това ще замени всички текущи данни. Продължи?')) return;
+      data.budgets = data.budgets || {};
       data.recentCategories = data.recentCategories || { income: [], expense: [], purchase: [] };
       data.recentCategories.income = data.recentCategories.income || [];
       data.recentCategories.expense = data.recentCategories.expense || [];
@@ -933,6 +995,15 @@ document.addEventListener('change', e => {
   if (e.target.id === 'import-file' && e.target.files && e.target.files[0]) {
     importJson(e.target.files[0]);
     e.target.value = '';
+    return;
+  }
+  if (e.target.dataset && e.target.dataset.budget) {
+    const y = Number(e.target.dataset.y);
+    const m = Number(e.target.dataset.m);
+    const type = e.target.dataset.budget;
+    const v = e.target.value;
+    setBudget(y, m, type, v === '' ? null : parseFloat(v));
+    render();
     return;
   }
   const card = e.target.closest('.bill-card');
