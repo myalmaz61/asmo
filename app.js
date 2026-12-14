@@ -1164,4 +1164,128 @@ document.addEventListener('click', e => {
     if (modalState.open) renderModal();
     render();
   }
-  else if (action === 'copy-act
+  else if (action === 'copy-actual-forecast') {
+    const b = state.bills.find(x => x.id === btn.dataset.id);
+    const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
+    const key = monthKey(y, m);
+    if (b && b.actuals && b.actuals[key] != null) {
+      b.forecast = Number(b.actuals[key]);
+      saveState(); render();
+      alert(`Прогнозата за „${b.name}" е обновена на ${fmtGBP(b.forecast)}.`);
+    }
+  }
+  else if (action === 'copy-week-text') {
+    openTextExport(generateWeekReportText(currentWeekStart));
+  }
+  else if (action === 'copy-month-text') {
+    openTextExport(generateMonthReportText(currentMonthStart.getFullYear(), currentMonthStart.getMonth()));
+  }
+  else if (action === 'close-text-export') { closeTextExport(); }
+  else if (action === 'try-copy') { tryCopyText(); }
+  else if (action === 'export-json') { exportJson(); }
+  else if (action === 'import-json') { document.getElementById('import-file').click(); }
+});
+
+/* --- Live search input --- */
+document.addEventListener('input', e => {
+  if (e.target.id !== 'log-search') return;
+  const selStart = e.target.selectionStart;
+  const selEnd = e.target.selectionEnd;
+  currentLogSearch = e.target.value;
+  render();
+  const inp = document.getElementById('log-search');
+  if (inp) {
+    inp.focus();
+    try { inp.setSelectionRange(selStart, selEnd); } catch(_) {}
+  }
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id === 'import-file' && e.target.files && e.target.files[0]) {
+    importJson(e.target.files[0]);
+    e.target.value = '';
+    return;
+  }
+  if (e.target.dataset && e.target.dataset.budget) {
+    const y = Number(e.target.dataset.y);
+    const m = Number(e.target.dataset.m);
+    const type = e.target.dataset.budget;
+    const v = e.target.value;
+    setBudget(y, m, type, v === '' ? null : parseFloat(v));
+    render();
+    return;
+  }
+  const card = e.target.closest('.bill-card');
+  if (!card) return;
+  const bill = state.bills.find(b => b.id === card.dataset.billId);
+  if (!bill) return;
+  const field = e.target.dataset.field;
+  if (field === 'name') {
+    bill.name = e.target.value.trim() || 'Без име';
+    saveState();
+  } else if (field === 'forecast') {
+    bill.forecast = parseFloat(e.target.value) || 0;
+    saveState(); updateBillsView();
+  } else if (field === 'actual') {
+    const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
+    if (!bill.actuals) bill.actuals = {};
+    const v = e.target.value;
+    if (v === '' || isNaN(parseFloat(v))) delete bill.actuals[monthKey(y, m)];
+    else bill.actuals[monthKey(y, m)] = parseFloat(v);
+    saveState(); render();
+  }
+});
+
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'add-tx-form') return;
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const amount = parseFloat(fd.get('amount'));
+  const category = (fd.get('category') || '').trim();
+  const note = (fd.get('note') || '').trim().slice(0, 200);
+  if (!amount || amount <= 0) return;
+
+  if (modalState.editId) {
+    const tx = txById(modalState.editId);
+    if (!tx) { modalState.editId = null; renderModal(); return; }
+    const oldDate = tx.date;
+    const newDate = fd.get('edit-date') || oldDate;
+    tx.amount = amount;
+    tx.category = category || TX_LABELS[tx.type];
+    tx.note = note;
+    tx.date = newDate;
+    if (category) updateRecentCategory(tx.type, category);
+    saveState();
+    modalState.editId = null;
+    if (newDate !== oldDate) {
+      closeModal();
+    } else {
+      renderModal();
+    }
+    render();
+    return;
+  }
+
+  state.transactions.push({
+    id: uid(),
+    date: modalState.date,
+    type: modalState.type,
+    amount,
+    category: category || TX_LABELS[modalState.type],
+    note
+  });
+  if (category) updateRecentCategory(modalState.type, category);
+  saveState();
+  e.target.querySelector('[name="amount"]').value = '';
+  e.target.querySelector('[name="category"]').value = '';
+  e.target.querySelector('[name="note"]').value = '';
+  renderModal();
+  render();
+});
+
+/* --- Init --- */
+initTheme();
+render();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('service-worker.js').catch(() => {}));
+}
