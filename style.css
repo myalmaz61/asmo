@@ -4,6 +4,7 @@
   --border: #e5e7eb; --primary: #2563eb;
   --income: #16a34a; --expense: #dc2626; --purchases: #0891b2; --bills: #d97706; --result: #7c3aed;
   --input-bg: #fafafa;
+  --toast-bg: #374151;
   color-scheme: light;
 }
 html[data-theme="dark"] {
@@ -11,6 +12,7 @@ html[data-theme="dark"] {
   --border: #334155; --primary: #3b82f6;
   --income: #22c55e; --expense: #ef4444; --purchases: #22d3ee; --bills: #f59e0b; --result: #a78bfa;
   --input-bg: #0f172a;
+  --toast-bg: #475569;
   color-scheme: dark;
 }
 html, body { margin: 0; padding: 0; }
@@ -222,3 +224,53 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
 .chart-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-top: 8px; }
 .chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .chart-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+/* Undo toast */
+.undo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(80px + env(safe-area-inset-bottom));
+  transform: translateX(-50%) translateY(20px);
+  background: var(--toast-bg);
+  color: #fff;
+  padding: 10px 14px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 4px 12px rgba(0,0,0,.35);
+  z-index: 200;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease, transform .2s ease;
+  max-width: calc(100vw - 32px);
+  font-size: 13px;
+  font-weight: 500;
+}
+.undo-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+.undo-toast-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.undo-toast-btn {
+  background: var(--primary, #2563eb);
+  color: #fff;
+  border: none;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.undo-toast-btn:active {
+  opacity: 0.85;
+}
