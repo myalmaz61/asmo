@@ -79,6 +79,8 @@ let currentLogType = 'all';
 let currentLogSearch = '';
 let modalState = { open: false, date: null, type: 'expense', editId: null, pendingFill: null };
 let textExportState = { open: false, text: '' };
+let lastDeleted = null;
+let toastTimer = null;
 
 function migrateState(s) {
   s.bills = s.bills || [];
@@ -190,7 +192,6 @@ function totalBillsForDate(dateStr) {
 function txForDate(dateStr) { return state.transactions.filter(t => t.date === dateStr); }
 function sumTx(dateStr, type) { return txForDate(dateStr).filter(t => t.type === type).reduce((s,t) => s + t.amount, 0); }
 
-/* НОВО: разходите се разпределят по вт–нд на същата седмица (като старите покупки) */
 function weeklyExpensesTotal(weekStart) {
   let total = 0;
   for (let i = 0; i < 7; i++) total += sumTx(ymd(addDays(weekStart, i)), 'expense');
@@ -204,7 +205,7 @@ function distributedExpenseForDate(dateStr) {
   const totalCents = Math.round(weeklyExpensesTotal(weekStart) * 100);
   const base = Math.floor(totalCents / 6);
   const remainder = totalCents - base * 6;
-  const idx = dow === 0 ? 5 : dow - 2; // вт=0, ср=1, чт=2, пт=3, сб=4, нд=5
+  const idx = dow === 0 ? 5 : dow - 2;
   const cents = idx >= (6 - remainder) ? base + 1 : base;
   return cents / 100;
 }
@@ -1285,6 +1286,40 @@ function importJson(file) {
   reader.readAsText(file);
 }
 
+/* --- Undo toast --- */
+function showUndoToast(kind, item, message) {
+  if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+  lastDeleted = { kind, item };
+  const toast = document.getElementById('undo-toast');
+  if (!toast) return;
+  toast.innerHTML = `<span class="undo-toast-text">${escapeHtml(message)}</span><button class="undo-toast-btn" data-action="undo-delete">Отмени</button>`;
+  toast.classList.add('show');
+  toastTimer = setTimeout(() => { hideUndoToast(); }, 5000);
+}
+function hideUndoToast() {
+  if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+  const toast = document.getElementById('undo-toast');
+  if (toast) toast.classList.remove('show');
+  lastDeleted = null;
+}
+function performUndo() {
+  if (!lastDeleted) return;
+  const { kind, item } = lastDeleted;
+  lastDeleted = null;
+  if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+  if (kind === 'tx') state.transactions.push(item);
+  else if (kind === 'bill') state.bills.push(item);
+  else if (kind === 'template') state.templates.push(item);
+  saveState();
+  const toast = document.getElementById('undo-toast');
+  if (toast) {
+    toast.innerHTML = '<span class="undo-toast-text">✅ Върнато</span>';
+    toastTimer = setTimeout(() => { hideUndoToast(); }, 1500);
+  }
+  if (modalState.open) renderModal();
+  render();
+}
+
 /* --- Event delegation --- */
 document.addEventListener('click', e => {
   if (e.target.id === 'theme-toggle') { toggleTheme(); return; }
@@ -1344,18 +1379,28 @@ document.addEventListener('click', e => {
     saveState(); render();
   }
   else if (action === 'delete-bill') {
-    if (confirm('Изтрий тази сметка?')) {
-      state.bills = state.bills.filter(b => b.id !== btn.dataset.id);
-      saveState(); render();
-    }
+    const id = btn.dataset.id;
+    const bill = state.bills.find(b => b.id === id);
+    if (!bill) return;
+    state.bills = state.bills.filter(b => b.id !== id);
+    saveState();
+    showUndoToast('bill', bill, `🗑️ Изтрита сметка: ${bill.name || 'Без име'}`);
+    render();
   }
   else if (action === 'delete-tx') {
-    if (!confirm('Изтрий този запис?')) return;
-    state.transactions = state.transactions.filter(t => t.id !== btn.dataset.id);
+    const id = btn.dataset.id;
+    const tx = state.transactions.find(t => t.id === id);
+    if (!tx) return;
+    const sign = tx.type === 'income' ? '+' : '−';
+    const cat = tx.category || TX_LABELS[tx.type] || 'Запис';
+    const msg = `🗑️ Изтрито: ${cat} · ${sign}${fmtGBP(tx.amount)}`;
+    state.transactions = state.transactions.filter(t => t.id !== id);
     saveState();
+    showUndoToast('tx', tx, msg);
     if (modalState.open) renderModal();
     render();
   }
+  else if (action === 'undo-delete') { performUndo(); }
   else if (action === 'copy-actual-forecast') {
     const b = state.bills.find(x => x.id === btn.dataset.id);
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
@@ -1379,9 +1424,12 @@ document.addEventListener('click', e => {
   else if (action === 'import-json') { document.getElementById('import-file').click(); }
   else if (action === 'apply-template') { applyTemplate(btn.dataset.id); }
   else if (action === 'delete-template') {
-    if (!confirm('Изтрий този шаблон?')) return;
-    state.templates = state.templates.filter(t => t.id !== btn.dataset.id);
+    const id = btn.dataset.id;
+    const tpl = state.templates.find(t => t.id === id);
+    if (!tpl) return;
+    state.templates = state.templates.filter(t => t.id !== id);
     saveState();
+    showUndoToast('template', tpl, `🗑️ Изтрит шаблон: ${tpl.name}`);
     const section = document.getElementById('templates-section');
     if (section) section.outerHTML = renderTemplatesSection();
   }
