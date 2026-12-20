@@ -867,7 +867,7 @@ function renderArchiveView() {
 function renderLogSearchBar() {
   const q = currentLogSearch;
   return `<div style="display:flex;gap:6px;margin:8px 0 4px;align-items:center">
-    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория или бележка…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
+    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория или бележка (всички месеци)…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
     ${q ? `<button type="button" class="btn-icon" data-action="clear-log-search" title="Изчисти търсенето" aria-label="Изчисти търсенето">✕</button>` : ''}
   </div>`;
 }
@@ -875,74 +875,140 @@ function renderLogSearchBar() {
 function renderLogView() {
   const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
   const q = currentLogSearch.trim().toLowerCase();
+  const isGlobalSearch = q.length > 0;
 
-  const monthTx = state.transactions.filter(t => {
-    const d = parseDate(t.date);
-    return d.getFullYear() === y && d.getMonth() === m;
-  });
-  const typeFiltered = monthTx.filter(t => currentLogType === 'all' || t.type === currentLogType);
-  const filtered = q
+  const baseTx = isGlobalSearch
+    ? state.transactions
+    : state.transactions.filter(t => {
+        const d = parseDate(t.date);
+        return d.getFullYear() === y && d.getMonth() === m;
+      });
+
+  const typeFiltered = baseTx.filter(t => currentLogType === 'all' || t.type === currentLogType);
+  const filtered = isGlobalSearch
     ? typeFiltered.filter(t =>
         (t.category || '').toLowerCase().includes(q) ||
         (t.note || '').toLowerCase().includes(q))
     : typeFiltered;
 
-  const weeks = {};
-  filtered.forEach(t => {
-    const d = parseDate(t.date);
-    const ws = ymd(mondayOf(d));
-    if (!weeks[ws]) weeks[ws] = {};
-    if (!weeks[ws][t.date]) weeks[ws][t.date] = [];
-    weeks[ws][t.date].push(t);
-  });
-  const weekStarts = Object.keys(weeks).sort();
-
   let html = '';
-  weekStarts.forEach(ws => {
-    const wsDate = parseDate(ws), weDate = addDays(wsDate, 6);
-    html += `<div class="log-week">
-      <div class="log-week-header">${formatWeekLabel(wsDate, weDate)}</div>`;
-    for (let i = 0; i < 7; i++) {
-      const d = addDays(wsDate, i), ds = ymd(d);
-      const txs = weeks[ws][ds];
-      if (!txs || !txs.length) continue;
-      html += `<div class="log-day">
-        <div class="log-day-header">${DAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}</div>
-        <div class="tx-list">`;
-      txs.forEach(t => {
-        const noteHtml = t.note
-          ? `<span style="display:block;font-size:11px;color:var(--muted,#6b7280);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
-          : '';
-        html += `<div class="tx-row">
-          <span class="tx-cat">${escapeHtml(t.category)}${noteHtml}</span>
-          <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
-          <button class="btn-icon" data-action="edit-tx" data-id="${t.id}" title="Редакция">✏️</button>
-          <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}" title="Изтрий">✕</button>
-        </div>`;
-      });
-      html += `</div></div>`;
-    }
-    html += `</div>`;
-  });
-
   let statusNote = '';
-  if (q) {
+
+  if (isGlobalSearch) {
+    // Group by month desc, then week desc, then day asc
+    const byMonth = {};
+    filtered.forEach(t => {
+      const d = parseDate(t.date);
+      const mk = monthKey(d.getFullYear(), d.getMonth());
+      if (!byMonth[mk]) byMonth[mk] = [];
+      byMonth[mk].push(t);
+    });
+    const monthKeys = Object.keys(byMonth).sort().reverse();
+
+    monthKeys.forEach(mk => {
+      const parts = mk.split('-').map(Number);
+      const yy = parts[0], mm = parts[1];
+      const monthTx = byMonth[mk];
+      const weeks = {};
+      monthTx.forEach(t => {
+        const d = parseDate(t.date);
+        const ws = ymd(mondayOf(d));
+        if (!weeks[ws]) weeks[ws] = {};
+        if (!weeks[ws][t.date]) weeks[ws][t.date] = [];
+        weeks[ws][t.date].push(t);
+      });
+      const weekStarts = Object.keys(weeks).sort().reverse();
+
+      html += `<div style="font-size:15px;font-weight:700;margin:12px 0 6px;padding:6px 10px;background:var(--card,#f3f4f6);border-radius:6px">${MONTHS[mm-1]} ${yy}</div>`;
+
+      weekStarts.forEach(ws => {
+        const wsDate = parseDate(ws), weDate = addDays(wsDate, 6);
+        html += `<div class="log-week">
+          <div class="log-week-header">${formatWeekLabel(wsDate, weDate)}</div>`;
+        const days = Object.keys(weeks[ws]).sort();
+        days.forEach(ds => {
+          const d = parseDate(ds);
+          const txs = weeks[ws][ds];
+          html += `<div class="log-day">
+            <div class="log-day-header">${DAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}</div>
+            <div class="tx-list">`;
+          txs.forEach(t => {
+            const noteHtml = t.note
+              ? `<span style="display:block;font-size:11px;color:var(--muted,#6b7280);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
+              : '';
+            html += `<div class="tx-row">
+              <span class="tx-cat">${escapeHtml(t.category)}${noteHtml}</span>
+              <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
+              <button class="btn-icon" data-action="edit-tx" data-id="${t.id}" title="Редакция">✏️</button>
+              <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}" title="Изтрий">✕</button>
+            </div>`;
+          });
+          html += `</div></div>`;
+        });
+        html += `</div>`;
+      });
+    });
+
     if (filtered.length === 0) {
-      statusNote = `<div class="report-note" style="margin:8px 0">Няма съвпадения за <strong>„${escapeHtml(currentLogSearch.trim())}"</strong> в ${MONTHS[m]} ${y}. Пробвай в друг месец или изчисти търсенето.</div>`;
+      statusNote = `<div class="report-note" style="margin:8px 0">Няма съвпадения за <strong>„${escapeHtml(currentLogSearch.trim())}"</strong> в нито един месец.</div>`;
     } else {
-      statusNote = `<div class="report-note" style="margin:8px 0">Показани <strong>${filtered.length}</strong> от <strong>${typeFiltered.length}</strong> записа в ${MONTHS[m]} ${y}.</div>`;
+      statusNote = `<div class="report-note" style="margin:8px 0">Показани <strong>${filtered.length}</strong> от <strong>${typeFiltered.length}</strong> записа в <strong>${monthKeys.length}</strong> ${monthKeys.length === 1 ? 'месец' : 'месеца'}.</div>`;
     }
-  } else if (!filtered.length) {
-    html = '<div class="empty">Няма записи за този месец.</div>';
+  } else {
+    // Current month only
+    const weeks = {};
+    filtered.forEach(t => {
+      const d = parseDate(t.date);
+      const ws = ymd(mondayOf(d));
+      if (!weeks[ws]) weeks[ws] = {};
+      if (!weeks[ws][t.date]) weeks[ws][t.date] = [];
+      weeks[ws][t.date].push(t);
+    });
+    const weekStarts = Object.keys(weeks).sort();
+
+    weekStarts.forEach(ws => {
+      const wsDate = parseDate(ws), weDate = addDays(wsDate, 6);
+      html += `<div class="log-week">
+        <div class="log-week-header">${formatWeekLabel(wsDate, weDate)}</div>`;
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(wsDate, i), ds = ymd(d);
+        const txs = weeks[ws][ds];
+        if (!txs || !txs.length) continue;
+        html += `<div class="log-day">
+          <div class="log-day-header">${DAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}</div>
+          <div class="tx-list">`;
+        txs.forEach(t => {
+          const noteHtml = t.note
+            ? `<span style="display:block;font-size:11px;color:var(--muted,#6b7280);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
+            : '';
+          html += `<div class="tx-row">
+            <span class="tx-cat">${escapeHtml(t.category)}${noteHtml}</span>
+            <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${fmtGBP(t.amount)}</span>
+            <button class="btn-icon" data-action="edit-tx" data-id="${t.id}" title="Редакция">✏️</button>
+            <button class="btn-icon danger" data-action="delete-tx" data-id="${t.id}" title="Изтрий">✕</button>
+          </div>`;
+        });
+        html += `</div></div>`;
+      }
+      html += `</div>`;
+    });
+
+    if (!filtered.length) {
+      html = '<div class="empty">Няма записи за този месец.</div>';
+    }
   }
 
+  const navHtml = isGlobalSearch
+    ? `<div class="month-nav" style="justify-content:center"><span class="month-label" style="opacity:0.7">🔍 Търсене във всички месеци</span></div>`
+    : `<div class="month-nav">
+        <button data-action="prev-month">◀</button>
+        <span class="month-label">${MONTHS[m]} ${y}</span>
+        <button data-action="next-month">▶</button>
+        ${todayBtnHtml(isThisMonth())}
+      </div>`;
+
   return `
-    <div class="month-nav">
-      <button data-action="prev-month">◀</button>
-      <span class="month-label">${MONTHS[m]} ${y}</span>
-      <button data-action="next-month">▶</button>
-      ${todayBtnHtml(isThisMonth())}
-    </div>
+    ${navHtml}
     ${renderLogSearchBar()}
     <div class="report-tabs">
       <button data-log-type="all" class="${currentLogType==='all'?'active':''}">Всички</button>
