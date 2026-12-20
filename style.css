@@ -208,6 +208,40 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
 }
 .tx-form input:focus { outline: none; border-color: var(--primary); background: var(--card); }
 
+/* Категории като чипове (V19) */
+.cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cat-chip {
+  padding: 8px 12px;
+  min-height: 36px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  white-space: nowrap;
+}
+.cat-chip:active {
+  background: var(--bg);
+}
+.cat-chip.active {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+  font-weight: 600;
+}
+.cat-chip.clear {
+  padding: 8px 10px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
 /* Редакция на транзакция */
 .tx-row.editing {
   background: rgba(245, 158, 11, .15);
