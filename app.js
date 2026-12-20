@@ -571,6 +571,54 @@ function svgGroupedBars(groups, series) {
   return svg;
 }
 
+/* V22: графика по дни — реални (въведени) разходи */
+function svgDailyBars(items) {
+  const W = 360, H = 200;
+  const pad = { top: 24, right: 12, bottom: 40, left: 12 };
+  const innerW = W - pad.left - pad.right;
+  const innerH = H - pad.top - pad.bottom;
+  const maxV = Math.max(0, ...items.map(i => i.value));
+  const range = maxV || 1;
+  const yFor = v => pad.top + (maxV - v) / range * innerH;
+  const zeroY = pad.top + innerH;
+  const n = items.length;
+  const step = innerW / n;
+  const barW = step * 0.8;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" preserveAspectRatio="xMidYMid meet" role="img">`;
+  items.forEach((it, i) => {
+    const x = pad.left + i * step + (step - barW) / 2;
+    const y1 = yFor(it.value);
+    const h = Math.max(zeroY - y1, 1);
+    if (it.value > 0.005) {
+      svg += `<rect x="${x}" y="${y1}" width="${barW}" height="${h}" fill="${it.color}" rx="2"/>`;
+    }
+    if (it.label) {
+      svg += `<text x="${x + barW/2}" y="${H - 8}" text-anchor="middle" font-size="9" fill="currentColor" opacity="0.7">${it.label}</text>`;
+    }
+  });
+  svg += `</svg>`;
+  return svg;
+}
+
+function renderDailyChart(y, m) {
+  const days = daysInMonth(y, m);
+  const items = [];
+  let hasAny = false;
+  for (let i = 1; i <= days; i++) {
+    const d = new Date(y, m, i);
+    const ds = ymd(d);
+    const raw = sumTx(ds, 'expense');
+    if (raw > 0.005) hasAny = true;
+    const label = (i === 1 || i % 5 === 0) ? String(i) : '';
+    items.push({ label, value: raw, color: 'var(--expense)' });
+  }
+  if (!hasAny) {
+    return `<div class="chart-wrap"><div class="chart-title">Графика по дни (въведени разходи)</div><div class="empty">Няма данни</div></div>`;
+  }
+  return `<div class="chart-wrap"><div class="chart-title">Графика по дни (въведени разходи)</div>${svgDailyBars(items)}</div>`;
+}
+
 function renderWeeklyChart(s) {
   const items = [
     { label: 'Прих.', value: s.income, color: 'var(--income)' },
@@ -821,6 +869,7 @@ function renderReportView() {
       ${forecast ? `<div class="avg-daily">Прогноза до края на месеца: <strong>${fmtGBP(forecast.forecast)}</strong></div>` : ''}
       ${renderBudgetSection(y, m, s)}
       ${renderMonthlyChart(y, m)}
+      ${renderDailyChart(y, m)}
       <h3>Сметки за месеца</h3>
       <table class="report-table">
         <thead><tr><th>Сметка</th><th class="r">Сума</th></tr></thead>
