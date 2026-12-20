@@ -1229,12 +1229,14 @@ function exportJson() {
 }
 function exportCsv() {
   const rows = [];
-  rows.push(['date','type','category','amount','note'].join(','));
+  rows.push(['date','type','type_bg','category','amount','note'].join(','));
+  const typeBg = { income: 'Приход', expense: 'Разход', purchase: 'Покупка' };
   const sorted = [...state.transactions].sort((a,b) => a.date.localeCompare(b.date));
   sorted.forEach(t => {
     rows.push([
       t.date,
-      TX_LABELS[t.type] || t.type,
+      t.type,
+      typeBg[t.type] || t.type,
       csvEscape(t.category || ''),
       Number(t.amount).toFixed(2),
       csvEscape(t.note || '')
