@@ -238,6 +238,22 @@ function monthSummary(y, m) {
   return { income, rawExpense, bills, expense, net: income - expense };
 }
 
+/* --- V21: Прогноза до края на месеца (само за текущия месец) --- */
+function forecastMonthExpense(y, m) {
+  const now = new Date();
+  if (now.getFullYear() !== y || now.getMonth() !== m) return null;
+  const today = now.getDate();
+  let spent = 0, elapsedWork = 0;
+  for (let i = 1; i <= today; i++) {
+    const d = new Date(y, m, i);
+    spent += daySummary(ymd(d)).expense;
+    if (d.getDay() !== 1) elapsedWork++;
+  }
+  const totalWork = daysInMonth(y, m) - countMondays(y, m);
+  if (elapsedWork === 0 || totalWork === 0) return null;
+  return { forecast: (spent / elapsedWork) * totalWork, spent, elapsedWork, totalWork };
+}
+
 /* --- Formatting --- */
 function formatWeekLabel(start, end) {
   const sD = start.getDate(), eD = end.getDate();
@@ -784,6 +800,7 @@ function renderReportView() {
     }
     if (!dayRows) dayRows = '<tr><td colspan="4" class="empty">няма данни</td></tr>';
     const avgDaily = workDays > 0 ? s.expense / workDays : 0;
+    const forecast = forecastMonthExpense(y, m);
     body = `
       <div class="month-nav">
         <button data-action="prev-month">◀</button>
@@ -801,6 +818,7 @@ function renderReportView() {
         ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + (s.net<0?'neg':''), deltaHtml(s.net, prevS.net, false))}
       </div>
       <div class="avg-daily">Средно на ден (без пн): <strong>${fmtGBP(avgDaily)}</strong></div>
+      ${forecast ? `<div class="avg-daily">Прогноза до края на месеца: <strong>${fmtGBP(forecast.forecast)}</strong></div>` : ''}
       ${renderBudgetSection(y, m, s)}
       ${renderMonthlyChart(y, m)}
       <h3>Сметки за месеца</h3>
