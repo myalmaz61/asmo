@@ -105,7 +105,7 @@ function migrateState(s) {
       }
     });
   }
-  s.version = 4;
+  s.version = 5;
   return migrated;
 }
 
@@ -121,7 +121,7 @@ function loadState() {
       return s;
     }
   } catch(e) {}
-  return { version: 4, bills: [], transactions: [], budgets: {}, templates: [], recentCategories: { income: [], expense: [] } };
+  return { version: 5, bills: [], transactions: [], budgets: {}, templates: [], recentCategories: { income: [], expense: [] } };
 }
 function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 
@@ -166,12 +166,6 @@ function billAmountForMonth(bill, y, m) {
   const actual = bill.actuals && bill.actuals[key];
   return (actual != null && !isNaN(actual)) ? Number(actual) : Number(bill.forecast || 0);
 }
-function billDailyShare(bill, y, m) {
-  const work = daysInMonth(y, m) - countMondays(y, m);
-  if (work === 0) return 0;
-  const totalCents = Math.round(billAmountForMonth(bill, y, m) * 100);
-  return Math.floor(totalCents / work) / 100;
-}
 function billShareForDate(bill, dateStr) {
   const d = parseDate(dateStr);
   if (d.getDay() === 1) return 0;
@@ -196,12 +190,32 @@ function totalBillsForDate(dateStr) {
 function txForDate(dateStr) { return state.transactions.filter(t => t.date === dateStr); }
 function sumTx(dateStr, type) { return txForDate(dateStr).filter(t => t.type === type).reduce((s,t) => s + t.amount, 0); }
 
+/* НОВО: разходите се разпределят по вт–нд на същата седмица (като старите покупки) */
+function weeklyExpensesTotal(weekStart) {
+  let total = 0;
+  for (let i = 0; i < 7; i++) total += sumTx(ymd(addDays(weekStart, i)), 'expense');
+  return total;
+}
+function distributedExpenseForDate(dateStr) {
+  const d = parseDate(dateStr);
+  const dow = d.getDay();
+  if (dow === 1) return 0;
+  const weekStart = mondayOf(d);
+  const totalCents = Math.round(weeklyExpensesTotal(weekStart) * 100);
+  const base = Math.floor(totalCents / 6);
+  const remainder = totalCents - base * 6;
+  const idx = dow === 0 ? 5 : dow - 2; // вт=0, ср=1, чт=2, пт=3, сб=4, нд=5
+  const cents = idx >= (6 - remainder) ? base + 1 : base;
+  return cents / 100;
+}
+
 function daySummary(dateStr) {
   const income = sumTx(dateStr, 'income');
   const rawExpense = sumTx(dateStr, 'expense');
+  const distributedExpense = distributedExpenseForDate(dateStr);
   const bills = totalBillsForDate(dateStr);
-  const expense = rawExpense + bills;
-  return { income, rawExpense, bills, expense, net: income - expense };
+  const expense = distributedExpense + bills;
+  return { income, rawExpense, distributedExpense, bills, expense, net: income - expense };
 }
 function weekSummary(start) {
   let income = 0, rawExpense = 0, bills = 0, expense = 0;
@@ -316,7 +330,7 @@ function renderBudgetSection(y, m, s) {
         ${bar(s.expense, expBudget)}
       </div>
     </div>
-    ${!hasAny ? '<div class="report-note" style="margin-top:8px">Задай бюджет, за да видиш колко остава до края на месеца. Сравнява се с реалните разходи (вкл. сметки).</div>' : ''}
+    ${!hasAny ? '<div class="report-note" style="margin-top:8px">Задай бюджет, за да видиш колко остава до края на месеца. Сравнява се с реалните разходи (вкл. сметки) и разпределените ръчни разходи.</div>' : ''}
   </div>`;
 }
 
@@ -338,7 +352,7 @@ function generateWeekReportText(start) {
     const ds = ymd(d);
     const sum = daySummary(ds);
     const isMonday = d.getDay() === 1;
-    const hasData = sum.income > 0.005 || sum.expense > 0.005;
+    const hasData = sum.income > 0.005 || sum.expense > 0.005 || sum.rawExpense > 0.005;
     if (!hasData && !isMonday) continue;
     daysWithData.push({ d, sum, isMonday, hasData });
   }
@@ -356,7 +370,12 @@ function generateWeekReportText(start) {
       const parts = [];
       if (sum.income > 0.005) parts.push(`+${fmtGBP(sum.income)}`);
       if (sum.expense > 0.005) parts.push(`−${fmtGBP(sum.expense)}`);
-      parts.push(`=${fmtGBP(sum.net)}`);
+      if (isMonday && sum.rawExpense > 0.005) {
+        parts.push(`(въведени: ${fmtGBP(sum.rawExpense)} → вт–нд)`);
+      }
+      if (sum.income > 0.005 || sum.expense > 0.005) {
+        parts.push(`=${fmtGBP(sum.net)}`);
+      }
       lines.push(`  ${dayName} ${dateStr}  ${parts.join('  ')}`);
     });
   }
@@ -610,19 +629,25 @@ function renderWeekView() {
     const d = addDays(start, i), ds = ymd(d), sum = daySummary(ds);
     const isMonday = d.getDay() === 1, isToday = ds === ymd(new Date());
     const hasAny = sum.income > 0.005 || sum.expense > 0.005;
-    const netClass = sum.net > 0.005 ? 'pos' : (sum.net < -0.005 ? 'neg' : 'zero');
-    const netStr = `= ${sum.net > 0.005 ? '+' : ''}${fmtGBP(sum.net)}`;
+    let totalsHtml = '';
+    if (sum.income > 0.005) totalsHtml += `<span class="t-in">+${fmtGBP(sum.income)}</span>`;
+    if (sum.expense > 0.005) totalsHtml += `<span class="t-out">−${fmtGBP(sum.expense)}</span>`;
+    if (hasAny) {
+      const netClass = sum.net > 0.005 ? 'pos' : (sum.net < -0.005 ? 'neg' : 'zero');
+      const netStr = `= ${sum.net > 0.005 ? '+' : ''}${fmtGBP(sum.net)}`;
+      totalsHtml += `<span class="t-net ${netClass}">${netStr}</span>`;
+    } else if (sum.rawExpense > 0.005) {
+      totalsHtml += `<span class="t-raw-note">въведени: ${fmtGBP(sum.rawExpense)} → разпределени по вт–нд</span>`;
+    } else {
+      totalsHtml += '<span style="color:var(--muted);font-size:12px">няма записи</span>';
+    }
     daysHtml += `
       <button class="day-card ${isToday?'today':''} ${isMonday?'monday':''}" data-action="open-day" data-date="${ds}">
         <div class="day-header">
           <span class="day-name">${DAYS_FULL[d.getDay()]}</span>
           <span class="day-date">${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}</span>
         </div>
-        <div class="day-totals">
-          ${sum.income > 0.005 ? `<span class="t-in">+${fmtGBP(sum.income)}</span>` : ''}
-          ${sum.expense > 0.005 ? `<span class="t-out">−${fmtGBP(sum.expense)}</span>` : ''}
-          ${hasAny ? `<span class="t-net ${netClass}">${netStr}</span>` : '<span style="color:var(--muted);font-size:12px">няма записи</span>'}
-        </div>
+        <div class="day-totals">${totalsHtml}</div>
       </button>`;
   }
   return `
@@ -703,10 +728,14 @@ function renderReportView() {
     let rows = '';
     for (let i = 0; i < 7; i++) {
       const d = addDays(start, i), ds = ymd(d), sum = daySummary(ds);
+      const isMonday = d.getDay() === 1;
+      const expCell = sum.expense > 0.005
+        ? fmtGBP(sum.expense)
+        : (isMonday && sum.rawExpense > 0.005 ? `*${fmtGBP(sum.rawExpense)}` : '—');
       rows += `<tr>
         <td>${DAYS_SHORT[d.getDay()]} ${d.getDate()}</td>
         <td class="r in">${sum.income ? fmtGBP(sum.income) : '—'}</td>
-        <td class="r out">${sum.expense ? fmtGBP(sum.expense) : '—'}</td>
+        <td class="r out">${expCell}</td>
         <td class="r net">${fmtGBP(sum.net)}</td>
       </tr>`;
     }
@@ -731,7 +760,7 @@ function renderReportView() {
         </tr></tfoot>
       </table>
       ${renderWeeklyChart(s)}
-      <div class="report-note">Разх. = ръчни разходи + сметки (разпределени без пн).</div>`;
+      <div class="report-note">Разх. = ръчни разходи (разпределени по вт–нд на седмицата) + сметки (разпределени по всички дни без пн). * = въведени в понеделник, разпределени по вт–нд.</div>`;
   } else if (isMonth) {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
     let pm = m - 1, py = y;
@@ -743,7 +772,7 @@ function renderReportView() {
     const days = daysInMonth(y, m);
     for (let i = 1; i <= days; i++) {
       const d = new Date(y, m, i), ds = ymd(d), sum = daySummary(ds);
-      if (!sum.income && !sum.expense) continue;
+      if (!sum.income && !sum.expense && !sum.rawExpense) continue;
       dayRows += `<tr>
         <td>${d.getDate()} ${DAYS_SHORT[d.getDay()]}</td>
         <td class="r in">${sum.income ? fmtGBP(sum.income) : '—'}</td>
@@ -780,7 +809,7 @@ function renderReportView() {
         <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Рез.</th></tr></thead>
         <tbody>${dayRows}</tbody>
       </table>
-      <div class="report-note">Сметките се разпределят по вт–нд. Стотинките се разпределят точно, за да съвпадат сборовете.</div>`;
+      <div class="report-note">Разходите се разпределят по вт–нд на седмицата. Сметките — по всички дни без пн. Стотинките — точно, за да съвпадат сборовете.</div>`;
   } else {
     body = renderArchiveView();
   }
@@ -1108,6 +1137,7 @@ function renderModal() {
   const pf = modalState.pendingFill;
   modalState.pendingFill = null;
   const d = parseDate(modalState.date);
+  const isMonday = d.getDay() === 1;
   const dateLabel = `${DAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
   const editingTx = modalState.editId ? txById(modalState.editId) : null;
   const filtered = txForDate(modalState.date).filter(t => t.type === modalState.type);
@@ -1129,13 +1159,24 @@ function renderModal() {
   const placeholder = modalState.type === 'income' ? 'напр. заплата' : 'напр. транспорт';
 
   const s = daySummary(modalState.date);
+  let mondayNote = '';
+  if (isMonday) {
+    const weekTotal = weeklyExpensesTotal(mondayOf(d));
+    if (weekTotal > 0.005) {
+      if (s.rawExpense > 0.005) {
+        mondayNote = `<div class="report-note" style="margin-top:8px">ℹ️ Днес е понеделник. Въведени днес: ${fmtGBP(s.rawExpense)} · разпределени по вт–нд на седмицата.</div>`;
+      } else {
+        mondayNote = `<div class="report-note" style="margin-top:8px">ℹ️ Днес е понеделник. Разходите от седмицата (${fmtGBP(weekTotal)}) се разпределят по вт–нд.</div>`;
+      }
+    }
+  }
   const breakdownHtml = `
     <div class="day-breakdown">
       <h3>Обобщение за деня</h3>
       <table class="report-table" style="margin:0">
         <tbody>
           <tr><td>Приходи</td><td class="r in">+${fmtGBP(s.income)}</td></tr>
-          <tr><td>Ръчни разходи</td><td class="r out">−${fmtGBP(s.rawExpense)}</td></tr>
+          ${s.distributedExpense > 0.001 ? `<tr><td>Разходи (разпределени)</td><td class="r out">−${fmtGBP(s.distributedExpense)}</td></tr>` : ''}
           ${s.bills > 0.001 ? `<tr><td>Сметки (разпределени)</td><td class="r bills">−${fmtGBP(s.bills)}</td></tr>` : ''}
           <tr style="font-weight:700;border-top:2px solid var(--border)">
             <td>Резултат</td>
@@ -1143,6 +1184,7 @@ function renderModal() {
           </tr>
         </tbody>
       </table>
+      ${mondayNote}
     </div>`;
 
   const formAmount = pf ? pf.amount : (editingTx ? editingTx.amount : '');
