@@ -895,7 +895,6 @@ function renderLogView() {
   let statusNote = '';
 
   if (isGlobalSearch) {
-    // Group by month desc, then week desc, then day asc
     const byMonth = {};
     filtered.forEach(t => {
       const d = parseDate(t.date);
@@ -955,7 +954,6 @@ function renderLogView() {
       statusNote = `<div class="report-note" style="margin:8px 0">Показани <strong>${filtered.length}</strong> от <strong>${typeFiltered.length}</strong> записа в <strong>${monthKeys.length}</strong> ${monthKeys.length === 1 ? 'месец' : 'месеца'}.</div>`;
     }
   } else {
-    // Current month only
     const weeks = {};
     filtered.forEach(t => {
       const d = parseDate(t.date);
@@ -1225,6 +1223,7 @@ document.addEventListener('click', e => {
     }
   }
   else if (action === 'delete-tx') {
+    if (!confirm('Изтрий този запис?')) return;
     state.transactions = state.transactions.filter(t => t.id !== btn.dataset.id);
     saveState();
     if (modalState.open) renderModal();
@@ -1348,6 +1347,88 @@ document.addEventListener('submit', e => {
   renderModal();
   render();
 });
+
+/* --- Swipe navigation --- */
+let swipeState = { x: null, y: null, t: null };
+
+document.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1) return;
+  if (modalState.open || textExportState.open) return;
+  const target = e.target;
+  if (target && target.closest && target.closest('input, textarea, select')) return;
+  const t = e.touches[0];
+  if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
+  swipeState = { x: t.clientX, y: t.clientY, t: Date.now() };
+}, { passive: true });
+
+document.addEventListener('touchmove', e => {
+  if (swipeState.x === null || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  const dx = t.clientX - swipeState.x;
+  const dy = t.clientY - swipeState.y;
+  if (Math.abs(dx) > 20 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+    if (e.cancelable) e.preventDefault();
+  }
+}, { passive: false });
+
+document.addEventListener('touchend', e => {
+  if (swipeState.x === null) return;
+  const t = e.changedTouches[0];
+  const dx = t.clientX - swipeState.x;
+  const dy = t.clientY - swipeState.y;
+  const dt = Date.now() - swipeState.t;
+  swipeState = { x: null, y: null, t: null };
+  if (dt > 800) return;
+  if (Math.abs(dy) > Math.abs(dx)) return;
+  if (Math.abs(dx) < 60) return;
+  if (dx < 0) swipeNext(); else swipePrev();
+}, { passive: true });
+
+function swipeNext() {
+  if (currentView === 'week') {
+    currentWeekStart = addDays(currentWeekStart, 7);
+    render();
+  } else if (currentView === 'bills') {
+    currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1);
+    render();
+  } else if (currentView === 'report') {
+    if (currentReportType === 'week') {
+      currentWeekStart = addDays(currentWeekStart, 7);
+      render();
+    } else if (currentReportType === 'month') {
+      currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1);
+      render();
+    }
+  } else if (currentView === 'log') {
+    if (!currentLogSearch.trim()) {
+      currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1);
+      render();
+    }
+  }
+}
+
+function swipePrev() {
+  if (currentView === 'week') {
+    currentWeekStart = addDays(currentWeekStart, -7);
+    render();
+  } else if (currentView === 'bills') {
+    currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1);
+    render();
+  } else if (currentView === 'report') {
+    if (currentReportType === 'week') {
+      currentWeekStart = addDays(currentWeekStart, -7);
+      render();
+    } else if (currentReportType === 'month') {
+      currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1);
+      render();
+    }
+  } else if (currentView === 'log') {
+    if (!currentLogSearch.trim()) {
+      currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1);
+      render();
+    }
+  }
+}
 
 /* --- Init --- */
 initTheme();
