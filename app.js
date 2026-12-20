@@ -42,6 +42,14 @@ function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function csvEscape(s) {
+  if (s == null) return '';
+  const str = String(s);
+  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+    return '"' + str.replace(/"/g, '""') + '"';
+  }
+  return str;
+}
 
 /* --- Theme --- */
 function initTheme() {
@@ -69,7 +77,7 @@ let currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth()
 let currentReportType = 'week';
 let currentLogType = 'all';
 let currentLogSearch = '';
-let modalState = { open: false, date: null, type: 'expense', editId: null };
+let modalState = { open: false, date: null, type: 'expense', editId: null, pendingFill: null };
 let textExportState = { open: false, text: '' };
 
 function loadState() {
@@ -80,6 +88,7 @@ function loadState() {
       s.bills = s.bills || [];
       s.transactions = s.transactions || [];
       s.budgets = s.budgets || {};
+      s.templates = s.templates || [];
       s.recentCategories = s.recentCategories || {};
       s.recentCategories.income = s.recentCategories.income || [];
       s.recentCategories.expense = s.recentCategories.expense || [];
@@ -87,7 +96,7 @@ function loadState() {
       return s;
     }
   } catch(e) {}
-  return { version: 3, bills: [], transactions: [], budgets: {}, recentCategories: { income: [], expense: [], purchase: [] } };
+  return { version: 3, bills: [], transactions: [], budgets: {}, templates: [], recentCategories: { income: [], expense: [], purchase: [] } };
 }
 function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 
@@ -667,6 +676,7 @@ function renderBillsView() {
             <label>Прогноза £<input type="number" step="0.01" min="0" inputmode="decimal" data-field="forecast" value="${b.forecast ?? ''}"></label>
             <label>Реално за месеца £<input type="number" step="0.01" min="0" inputmode="decimal" data-field="actual" value="${actualVal}" placeholder="не е потвърдено"></label>
           </div>
+          <input type="text" class="bill-note" data-field="note" value="${escapeHtml(b.note || '')}" placeholder="Бележка (по избор)" maxlength="200" autocomplete="off" style="width:100%;margin-top:6px;padding:6px 8px;border-radius:6px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:12px;box-sizing:border-box">
           <div class="bill-meta">${billMetaHtml(b, y, m)}</div>
           ${confirmed ? `<div class="bill-actions"><button class="btn-small" data-action="copy-actual-forecast" data-id="${b.id}">📋 Копирай реалното като прогноза</button></div>` : ''}
         </div>`;
@@ -745,7 +755,7 @@ function renderReportView() {
     let pm = m - 1, py = y;
     if (pm < 0) { pm = 11; py--; }
     const prevS = monthSummary(py, pm);
-    let billRows = state.bills.map(b => `<tr><td>${escapeHtml(b.name)}</td><td class="r">${fmtGBP(billAmountForMonth(b, y, m))}</td></tr>`).join('');
+    let billRows = state.bills.map(b => `<tr><td>${escapeHtml(b.name)}${b.note ? `<div style="font-size:11px;color:var(--muted,#6b7280);font-weight:400">${escapeHtml(b.note)}</div>` : ''}</td><td class="r">${fmtGBP(billAmountForMonth(b, y, m))}</td></tr>`).join('');
     if (!billRows) billRows = '<tr><td colspan="2" class="empty">няма сметки</td></tr>';
     let dayRows = '';
     const days = daysInMonth(y, m);
@@ -802,7 +812,8 @@ function renderReportView() {
     </div>
     ${body}
     <div class="backup-bar">
-      <button class="btn-small" data-action="export-json">💾 Експорт</button>
+      <button class="btn-small" data-action="export-json">💾 JSON</button>
+      <button class="btn-small" data-action="export-csv">📄 CSV</button>
       <button class="btn-small" data-action="import-json">📥 Импорт</button>
     </div>
     <input type="file" id="import-file" accept="application/json" style="display:none">`;
@@ -1020,12 +1031,13 @@ function renderLogView() {
 
 /* --- Modal --- */
 function openDay(dateStr) {
-  modalState = { open: true, date: dateStr, type: 'expense', editId: null };
+  modalState = { open: true, date: dateStr, type: 'expense', editId: null, pendingFill: null };
   renderModal();
 }
 function closeModal() {
   modalState.open = false;
   modalState.editId = null;
+  modalState.pendingFill = null;
   const m = document.getElementById('modal');
   m.classList.add('hidden');
   m.innerHTML = '';
@@ -1037,11 +1049,87 @@ function startEdit(id) {
   modalState.date = tx.date;
   modalState.type = tx.type;
   modalState.editId = id;
+  modalState.pendingFill = null;
   renderModal();
+}
+function renderTemplatesSection() {
+  const templates = state.templates || [];
+  let inner;
+  if (!templates.length) {
+    inner = `<div style="padding:10px;border:1px dashed var(--border,#d0d7de);border-radius:6px;text-align:center;font-size:13px;color:var(--muted,#6b7280)">
+      🔁 Няма шаблони.<br>Запази текущата форма, за да я преизползваш.
+      <div style="margin-top:8px"><button type="button" class="btn-small" data-action="save-template">💾 Запази като шаблон</button></div>
+    </div>`;
+  } else {
+    const items = templates.map(t => `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--border,#d0d7de);border-radius:6px;margin-bottom:6px;font-size:13px">
+      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+        <strong>${escapeHtml(t.name)}</strong>
+        <span style="color:var(--muted,#6b7280)">· ${fmtGBP(t.amount)}${t.dayOfMonth ? ` · ден ${t.dayOfMonth}` : ''}</span>
+      </span>
+      <button type="button" class="btn-small" data-action="apply-template" data-id="${t.id}">Приложи</button>
+      <button type="button" class="btn-icon danger" data-action="delete-template" data-id="${t.id}" title="Изтрий">✕</button>
+    </div>`).join('');
+    inner = items + `<button type="button" class="btn-small" data-action="save-template" style="margin-top:4px">💾 Запази текущата форма като шаблон</button>`;
+  }
+  return `<div id="templates-section" style="margin-top:12px">
+    <h3 style="margin:0 0 6px">🔁 Шаблони</h3>
+    ${inner}
+  </div>`;
+}
+function applyTemplate(id) {
+  const t = state.templates.find(x => x.id === id);
+  if (!t) return;
+  if (modalState.type === t.type && !modalState.editId) {
+    const form = document.getElementById('add-tx-form');
+    if (form) {
+      form.querySelector('[name="amount"]').value = t.amount;
+      form.querySelector('[name="category"]').value = t.category || '';
+      form.querySelector('[name="note"]').value = t.note || '';
+    }
+  } else {
+    modalState.type = t.type;
+    modalState.editId = null;
+    modalState.pendingFill = { amount: t.amount, category: t.category, note: t.note };
+    renderModal();
+  }
+}
+function saveCurrentAsTemplate() {
+  const form = document.getElementById('add-tx-form');
+  if (!form) return;
+  const amount = parseFloat(form.querySelector('[name="amount"]').value);
+  if (!amount || amount <= 0) {
+    alert('Попълни сума преди да запазиш шаблон.');
+    return;
+  }
+  const category = (form.querySelector('[name="category"]').value || '').trim();
+  const note = (form.querySelector('[name="note"]').value || '').trim().slice(0, 200);
+  const defaultName = category || TX_LABELS[modalState.type];
+  const name = prompt('Име на шаблона:', defaultName);
+  if (!name || !name.trim()) return;
+  const dayStr = prompt('Ден от месеца (1-31), или празно за "без ден":', '');
+  let dayOfMonth = null;
+  if (dayStr) {
+    const d = parseInt(dayStr);
+    if (!isNaN(d) && d >= 1 && d <= 31) dayOfMonth = d;
+  }
+  state.templates.push({
+    id: uid(),
+    name: name.trim(),
+    type: modalState.type,
+    amount,
+    category,
+    note,
+    dayOfMonth
+  });
+  saveState();
+  const section = document.getElementById('templates-section');
+  if (section) section.outerHTML = renderTemplatesSection();
 }
 function renderModal() {
   const m = document.getElementById('modal');
   m.classList.remove('hidden');
+  const pf = modalState.pendingFill;
+  modalState.pendingFill = null;
   const d = parseDate(modalState.date);
   const dateLabel = `${DAYS_FULL[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
   const editingTx = modalState.editId ? txById(modalState.editId) : null;
@@ -1085,9 +1173,9 @@ function renderModal() {
       ${mondayNote}
     </div>`;
 
-  const formAmount = editingTx ? editingTx.amount : '';
-  const formCategory = editingTx ? escapeHtml(editingTx.category) : '';
-  const formNote = editingTx && editingTx.note ? escapeHtml(editingTx.note) : '';
+  const formAmount = pf ? pf.amount : (editingTx ? editingTx.amount : '');
+  const formCategory = pf ? escapeHtml(pf.category || '') : (editingTx ? escapeHtml(editingTx.category) : '');
+  const formNote = pf ? escapeHtml(pf.note || '') : (editingTx && editingTx.note ? escapeHtml(editingTx.note) : '');
   const dateField = editingTx
     ? `<input type="date" name="edit-date" class="tx-date-input" value="${editingTx.date}">`
     : '';
@@ -1121,6 +1209,7 @@ function renderModal() {
         <button type="submit" class="btn-primary">${submitText}</button>
         ${cancelBtn}
       </form>
+      ${renderTemplatesSection()}
       ${editHint}
       ${breakdownHtml}
     </div>`;
@@ -1138,6 +1227,29 @@ function exportJson() {
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function exportCsv() {
+  const rows = [];
+  rows.push(['date','type','category','amount','note'].join(','));
+  const sorted = [...state.transactions].sort((a,b) => a.date.localeCompare(b.date));
+  sorted.forEach(t => {
+    rows.push([
+      t.date,
+      TX_LABELS[t.type] || t.type,
+      csvEscape(t.category || ''),
+      Number(t.amount).toFixed(2),
+      csvEscape(t.note || '')
+    ].join(','));
+  });
+  const csv = rows.join('\r\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const today = ymd(new Date());
+  a.href = url;
+  a.download = `moqt-otchet-${today}.csv`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 function importJson(file) {
   const reader = new FileReader();
   reader.onload = e => {
@@ -1148,6 +1260,7 @@ function importJson(file) {
       }
       if (!confirm('Това ще замени всички текущи данни. Продължи?')) return;
       data.budgets = data.budgets || {};
+      data.templates = data.templates || [];
       data.recentCategories = data.recentCategories || { income: [], expense: [], purchase: [] };
       data.recentCategories.income = data.recentCategories.income || [];
       data.recentCategories.expense = data.recentCategories.expense || [];
@@ -1179,6 +1292,7 @@ document.addEventListener('click', e => {
   if (mt) {
     modalState.type = mt.dataset.modalType;
     modalState.editId = null;
+    modalState.pendingFill = null;
     renderModal();
     return;
   }
@@ -1213,7 +1327,7 @@ document.addEventListener('click', e => {
     if (inp) inp.focus();
   }
   else if (action === 'add-bill') {
-    state.bills.push({ id: uid(), name: 'Нова сметка', forecast: 0, actuals: {} });
+    state.bills.push({ id: uid(), name: 'Нова сметка', forecast: 0, actuals: {}, note: '' });
     saveState(); render();
   }
   else if (action === 'delete-bill') {
@@ -1248,7 +1362,17 @@ document.addEventListener('click', e => {
   else if (action === 'close-text-export') { closeTextExport(); }
   else if (action === 'try-copy') { tryCopyText(); }
   else if (action === 'export-json') { exportJson(); }
+  else if (action === 'export-csv') { exportCsv(); }
   else if (action === 'import-json') { document.getElementById('import-file').click(); }
+  else if (action === 'apply-template') { applyTemplate(btn.dataset.id); }
+  else if (action === 'delete-template') {
+    if (!confirm('Изтрий този шаблон?')) return;
+    state.templates = state.templates.filter(t => t.id !== btn.dataset.id);
+    saveState();
+    const section = document.getElementById('templates-section');
+    if (section) section.outerHTML = renderTemplatesSection();
+  }
+  else if (action === 'save-template') { saveCurrentAsTemplate(); }
 });
 
 /* --- Live search input --- */
@@ -1287,6 +1411,9 @@ document.addEventListener('change', e => {
   const field = e.target.dataset.field;
   if (field === 'name') {
     bill.name = e.target.value.trim() || 'Без име';
+    saveState();
+  } else if (field === 'note') {
+    bill.note = e.target.value.trim().slice(0, 200);
     saveState();
   } else if (field === 'forecast') {
     bill.forecast = parseFloat(e.target.value) || 0;
