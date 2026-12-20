@@ -75,6 +75,7 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
 .t-net.pos { color: var(--income); }
 .t-net.neg { color: var(--expense); }
 .t-net.zero { color: var(--muted); }
+.t-raw-note { color: var(--muted); font-size: 11px; font-style: italic; }
 
 .bill-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
 .bill-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
