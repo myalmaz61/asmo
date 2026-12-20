@@ -3,7 +3,7 @@ const THEME_KEY = 'moqt-otchet-theme';
 const MONTHS = ['януари','февруари','март','април','май','юни','юли','август','септември','октомври','ноември','декември'];
 const DAYS_FULL = ['неделя','понеделник','вторник','сряда','четвъртък','петък','събота'];
 const DAYS_SHORT = ['нд','пн','вт','ср','чт','пт','сб'];
-const TX_LABELS = { income: 'Приход', expense: 'Разход', purchase: 'Покупка' };
+const TX_LABELS = { income: 'Приход', expense: 'Разход' };
 
 /* --- Date helpers --- */
 function ymd(d) {
@@ -80,23 +80,48 @@ let currentLogSearch = '';
 let modalState = { open: false, date: null, type: 'expense', editId: null, pendingFill: null };
 let textExportState = { open: false, text: '' };
 
+function migrateState(s) {
+  s.bills = s.bills || [];
+  s.transactions = s.transactions || [];
+  s.budgets = s.budgets || {};
+  s.templates = s.templates || [];
+  s.recentCategories = s.recentCategories || {};
+  s.recentCategories.income = s.recentCategories.income || [];
+  s.recentCategories.expense = s.recentCategories.expense || [];
+  delete s.recentCategories.purchase;
+
+  let migrated = false;
+  s.transactions.forEach(t => {
+    if (t.type === 'purchase') { t.type = 'expense'; migrated = true; }
+  });
+  s.templates.forEach(t => {
+    if (t.type === 'purchase') { t.type = 'expense'; migrated = true; }
+  });
+  if (s.budgets) {
+    Object.keys(s.budgets).forEach(k => {
+      if (s.budgets[k] && s.budgets[k].purchase != null) {
+        delete s.budgets[k].purchase;
+        migrated = true;
+      }
+    });
+  }
+  s.version = 4;
+  return migrated;
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const s = JSON.parse(raw);
-      s.bills = s.bills || [];
-      s.transactions = s.transactions || [];
-      s.budgets = s.budgets || {};
-      s.templates = s.templates || [];
-      s.recentCategories = s.recentCategories || {};
-      s.recentCategories.income = s.recentCategories.income || [];
-      s.recentCategories.expense = s.recentCategories.expense || [];
-      s.recentCategories.purchase = s.recentCategories.purchase || [];
+      const migrated = migrateState(s);
+      if (migrated) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch(e) {}
+      }
       return s;
     }
   } catch(e) {}
-  return { version: 3, bills: [], transactions: [], budgets: {}, templates: [], recentCategories: { income: [], expense: [], purchase: [] } };
+  return { version: 4, bills: [], transactions: [], budgets: {}, templates: [], recentCategories: { income: [], expense: [] } };
 }
 function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
 
@@ -171,50 +196,31 @@ function totalBillsForDate(dateStr) {
 function txForDate(dateStr) { return state.transactions.filter(t => t.date === dateStr); }
 function sumTx(dateStr, type) { return txForDate(dateStr).filter(t => t.type === type).reduce((s,t) => s + t.amount, 0); }
 
-function weeklyPurchasesTotal(weekStart) {
-  let total = 0;
-  for (let i = 0; i < 7; i++) total += sumTx(ymd(addDays(weekStart, i)), 'purchase');
-  return total;
-}
-function distributedPurchaseForDate(dateStr) {
-  const d = parseDate(dateStr);
-  const dow = d.getDay();
-  if (dow === 1) return 0;
-  const weekStart = mondayOf(d);
-  const totalCents = Math.round(weeklyPurchasesTotal(weekStart) * 100);
-  const base = Math.floor(totalCents / 6);
-  const remainder = totalCents - base * 6;
-  const idx = dow === 0 ? 5 : dow - 2;
-  const cents = idx >= (6 - remainder) ? base + 1 : base;
-  return cents / 100;
-}
-
 function daySummary(dateStr) {
   const income = sumTx(dateStr, 'income');
   const rawExpense = sumTx(dateStr, 'expense');
   const bills = totalBillsForDate(dateStr);
   const expense = rawExpense + bills;
-  const purchase = distributedPurchaseForDate(dateStr);
-  return { income, rawExpense, bills, expense, purchase, net: income - expense - purchase };
+  return { income, rawExpense, bills, expense, net: income - expense };
 }
 function weekSummary(start) {
-  let income = 0, rawExpense = 0, bills = 0, expense = 0, purchase = 0;
+  let income = 0, rawExpense = 0, bills = 0, expense = 0;
   for (let i = 0; i < 7; i++) {
     const s = daySummary(ymd(addDays(start, i)));
     income += s.income; rawExpense += s.rawExpense; bills += s.bills;
-    expense += s.expense; purchase += s.purchase;
+    expense += s.expense;
   }
-  return { income, rawExpense, bills, expense, purchase, net: income - expense - purchase };
+  return { income, rawExpense, bills, expense, net: income - expense };
 }
 function monthSummary(y, m) {
-  let income = 0, rawExpense = 0, bills = 0, expense = 0, purchase = 0;
+  let income = 0, rawExpense = 0, bills = 0, expense = 0;
   const days = daysInMonth(y, m);
   for (let i = 1; i <= days; i++) {
     const s = daySummary(ymd(new Date(y, m, i)));
     income += s.income; rawExpense += s.rawExpense; bills += s.bills;
-    expense += s.expense; purchase += s.purchase;
+    expense += s.expense;
   }
-  return { income, rawExpense, bills, expense, purchase, net: income - expense - purchase };
+  return { income, rawExpense, bills, expense, net: income - expense };
 }
 
 /* --- Formatting --- */
@@ -277,8 +283,7 @@ function sumCardHtml(label, valueHtml, valueClass, deltaHtmlStr) {
 /* --- Budget section --- */
 function renderBudgetSection(y, m, s) {
   const expBudget = getBudget(y, m, 'expense');
-  const purBudget = getBudget(y, m, 'purchase');
-  const hasAny = expBudget > 0 || purBudget > 0;
+  const hasAny = expBudget > 0;
 
   function bar(actual, budget) {
     if (budget <= 0) return '';
@@ -310,12 +315,8 @@ function renderBudgetSection(y, m, s) {
         ${budgetInput('expense', expBudget, 'Разходи')}
         ${bar(s.expense, expBudget)}
       </div>
-      <div>
-        ${budgetInput('purchase', purBudget, 'Покупки')}
-        ${bar(s.purchase, purBudget)}
-      </div>
     </div>
-    ${!hasAny ? '<div class="report-note" style="margin-top:8px">Задай бюджет, за да видиш колко остава до края на месеца. Сравнява се с реалните разходи (вкл. сметки) и разпределените покупки.</div>' : ''}
+    ${!hasAny ? '<div class="report-note" style="margin-top:8px">Задай бюджет, за да видиш колко остава до края на месеца. Сравнява се с реалните разходи (вкл. сметки).</div>' : ''}
   </div>`;
 }
 
@@ -328,7 +329,6 @@ function generateWeekReportText(start) {
   lines.push('');
   lines.push(`💵 Приходи: ${fmtGBP(s.income)}`);
   lines.push(`💸 Разходи: −${fmtGBP(s.expense)}`);
-  lines.push(`🛒 Покупки: −${fmtGBP(s.purchase)}`);
   lines.push('━━━━━━━━━━━━━━━');
   lines.push(`📈 Резултат: ${s.net >= 0 ? '+' : ''}${fmtGBP(s.net)}`);
 
@@ -338,7 +338,7 @@ function generateWeekReportText(start) {
     const ds = ymd(d);
     const sum = daySummary(ds);
     const isMonday = d.getDay() === 1;
-    const hasData = sum.income || sum.expense || sum.purchase;
+    const hasData = sum.income > 0.005 || sum.expense > 0.005;
     if (!hasData && !isMonday) continue;
     daysWithData.push({ d, sum, isMonday, hasData });
   }
@@ -354,9 +354,8 @@ function generateWeekReportText(start) {
         return;
       }
       const parts = [];
-      if (sum.income) parts.push(`+${fmtGBP(sum.income)}`);
-      if (sum.expense) parts.push(`−${fmtGBP(sum.expense)}`);
-      if (sum.purchase) parts.push(`🛒${fmtGBP(sum.purchase)}`);
+      if (sum.income > 0.005) parts.push(`+${fmtGBP(sum.income)}`);
+      if (sum.expense > 0.005) parts.push(`−${fmtGBP(sum.expense)}`);
       parts.push(`=${fmtGBP(sum.net)}`);
       lines.push(`  ${dayName} ${dateStr}  ${parts.join('  ')}`);
     });
@@ -372,7 +371,6 @@ function generateMonthReportText(y, m) {
   lines.push('');
   lines.push(`💵 Приходи: ${fmtGBP(s.income)}`);
   lines.push(`💸 Разходи: −${fmtGBP(s.expense)}`);
-  lines.push(`🛒 Покупки: −${fmtGBP(s.purchase)}`);
   lines.push('━━━━━━━━━━━━━━━');
   lines.push(`📈 Резултат: ${s.net >= 0 ? '+' : ''}${fmtGBP(s.net)}`);
 
@@ -386,26 +384,15 @@ function generateMonthReportText(y, m) {
   }
 
   const expBudget = getBudget(y, m, 'expense');
-  const purBudget = getBudget(y, m, 'purchase');
-  if (expBudget > 0 || purBudget > 0) {
+  if (expBudget > 0) {
     lines.push('');
     lines.push('Бюджет:');
-    if (expBudget > 0) {
-      const over = s.expense > expBudget;
-      const pct = Math.round((s.expense / expBudget) * 100);
-      const status = over
-        ? `над бюджет с ${fmtGBP(s.expense - expBudget)}`
-        : `остават ${fmtGBP(expBudget - s.expense)}`;
-      lines.push(`  • Разходи: ${fmtGBP(s.expense)} / ${fmtGBP(expBudget)} (${pct}%) — ${status}`);
-    }
-    if (purBudget > 0) {
-      const over = s.purchase > purBudget;
-      const pct = Math.round((s.purchase / purBudget) * 100);
-      const status = over
-        ? `над бюджет с ${fmtGBP(s.purchase - purBudget)}`
-        : `остават ${fmtGBP(purBudget - s.purchase)}`;
-      lines.push(`  • Покупки: ${fmtGBP(s.purchase)} / ${fmtGBP(purBudget)} (${pct}%) — ${status}`);
-    }
+    const over = s.expense > expBudget;
+    const pct = Math.round((s.expense / expBudget) * 100);
+    const status = over
+      ? `над бюджет с ${fmtGBP(s.expense - expBudget)}`
+      : `остават ${fmtGBP(expBudget - s.expense)}`;
+    lines.push(`  • Разходи: ${fmtGBP(s.expense)} / ${fmtGBP(expBudget)} (${pct}%) — ${status}`);
   }
 
   return lines.join('\n');
@@ -552,7 +539,6 @@ function renderWeeklyChart(s) {
   const items = [
     { label: 'Прих.', value: s.income, color: 'var(--income)' },
     { label: 'Разх.', value: s.expense, color: 'var(--expense)' },
-    { label: 'Покуп.', value: s.purchase, color: 'var(--purchases)' },
     { label: 'Рез.', value: s.net, color: s.net < 0 ? 'var(--expense)' : 'var(--result)' }
   ];
   const hasData = items.some(it => Math.abs(it.value) > 0.005);
@@ -575,7 +561,7 @@ function renderMonthlyChart(y, m) {
   }
 
   const groups = weeks.map((w, idx) => {
-    let income = 0, expense = 0, purchase = 0;
+    let income = 0, expense = 0;
     for (let i = 0; i < 7; i++) {
       const d = addDays(w, i);
       if (d.getFullYear() !== y || d.getMonth() !== m) continue;
@@ -583,15 +569,13 @@ function renderMonthlyChart(y, m) {
       const s = daySummary(ds);
       income += s.income;
       expense += s.expense;
-      purchase += s.purchase;
     }
-    return { label: 'С' + (idx + 1), values: [income, expense, purchase] };
+    return { label: 'С' + (idx + 1), values: [income, expense] };
   });
 
   const series = [
     { name: 'Приходи', color: 'var(--income)' },
-    { name: 'Разходи', color: 'var(--expense)' },
-    { name: 'Покупки', color: 'var(--purchases)' }
+    { name: 'Разходи', color: 'var(--expense)' }
   ];
   const hasData = groups.some(g => g.values.some(v => Math.abs(v) > 0.005));
   if (!hasData) {
@@ -625,7 +609,9 @@ function renderWeekView() {
   for (let i = 0; i < 7; i++) {
     const d = addDays(start, i), ds = ymd(d), sum = daySummary(ds);
     const isMonday = d.getDay() === 1, isToday = ds === ymd(new Date());
-    const hasAny = sum.income || sum.expense || sum.purchase;
+    const hasAny = sum.income > 0.005 || sum.expense > 0.005;
+    const netClass = sum.net > 0.005 ? 'pos' : (sum.net < -0.005 ? 'neg' : 'zero');
+    const netStr = `= ${sum.net > 0.005 ? '+' : ''}${fmtGBP(sum.net)}`;
     daysHtml += `
       <button class="day-card ${isToday?'today':''} ${isMonday?'monday':''}" data-action="open-day" data-date="${ds}">
         <div class="day-header">
@@ -633,10 +619,9 @@ function renderWeekView() {
           <span class="day-date">${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}</span>
         </div>
         <div class="day-totals">
-          ${sum.income ? `<span class="t-in">+${fmtGBP(sum.income)}</span>` : ''}
-          ${sum.expense ? `<span class="t-out">−${fmtGBP(sum.expense)}</span>` : ''}
-          ${sum.purchase ? `<span class="t-pur">🛒 ${fmtGBP(sum.purchase)}</span>` : ''}
-          ${!hasAny ? '<span style="color:var(--muted);font-size:12px">няма записи</span>' : ''}
+          ${sum.income > 0.005 ? `<span class="t-in">+${fmtGBP(sum.income)}</span>` : ''}
+          ${sum.expense > 0.005 ? `<span class="t-out">−${fmtGBP(sum.expense)}</span>` : ''}
+          ${hasAny ? `<span class="t-net ${netClass}">${netStr}</span>` : '<span style="color:var(--muted);font-size:12px">няма записи</span>'}
         </div>
       </button>`;
   }
@@ -651,7 +636,6 @@ function renderWeekView() {
       ${sumCardHtml('Приходи', fmtGBP(s.income), 'in', deltaHtml(s.income, prevS.income, false))}
       ${sumCardHtml('Разходи', fmtGBP(s.expense), 'out', deltaHtml(s.expense, prevS.expense, true))}
       ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + (s.net<0?'neg':''), deltaHtml(s.net, prevS.net, false))}
-      ${sumCardHtml('🛒 Покупки', fmtGBP(s.purchase), 'pur', deltaHtml(s.purchase, prevS.purchase, true))}
     </div>
     <div class="days-list">${daysHtml}</div>`;
 }
@@ -723,7 +707,6 @@ function renderReportView() {
         <td>${DAYS_SHORT[d.getDay()]} ${d.getDate()}</td>
         <td class="r in">${sum.income ? fmtGBP(sum.income) : '—'}</td>
         <td class="r out">${sum.expense ? fmtGBP(sum.expense) : '—'}</td>
-        <td class="r pur">${sum.purchase ? fmtGBP(sum.purchase) : '—'}</td>
         <td class="r net">${fmtGBP(sum.net)}</td>
       </tr>`;
     }
@@ -738,18 +721,17 @@ function renderReportView() {
         <button class="btn-small" data-action="copy-week-text">📋 Копирай текст</button>
       </div>
       <table class="report-table">
-        <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Покуп.</th><th class="r">Рез.</th></tr></thead>
+        <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Рез.</th></tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr>
           <th>Общо</th>
           <th class="r in">${fmtGBP(s.income)}</th>
           <th class="r out">${fmtGBP(s.expense)}</th>
-          <th class="r pur">${fmtGBP(s.purchase)}</th>
           <th class="r net">${fmtGBP(s.net)}</th>
         </tr></tfoot>
       </table>
       ${renderWeeklyChart(s)}
-      <div class="report-note">Разх. = ръчни разходи + сметки (разпределени без пн). Покуп. = разпределени по вт–нд на седмицата (с точно разпределени стотинки, за да съвпада сборът).</div>`;
+      <div class="report-note">Разх. = ръчни разходи + сметки (разпределени без пн).</div>`;
   } else if (isMonth) {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
     let pm = m - 1, py = y;
@@ -761,16 +743,15 @@ function renderReportView() {
     const days = daysInMonth(y, m);
     for (let i = 1; i <= days; i++) {
       const d = new Date(y, m, i), ds = ymd(d), sum = daySummary(ds);
-      if (!sum.income && !sum.expense && !sum.purchase) continue;
+      if (!sum.income && !sum.expense) continue;
       dayRows += `<tr>
         <td>${d.getDate()} ${DAYS_SHORT[d.getDay()]}</td>
         <td class="r in">${sum.income ? fmtGBP(sum.income) : '—'}</td>
         <td class="r out">${sum.expense ? fmtGBP(sum.expense) : '—'}</td>
-        <td class="r pur">${sum.purchase ? fmtGBP(sum.purchase) : '—'}</td>
         <td class="r net">${fmtGBP(sum.net)}</td>
       </tr>`;
     }
-    if (!dayRows) dayRows = '<tr><td colspan="5" class="empty">няма данни</td></tr>';
+    if (!dayRows) dayRows = '<tr><td colspan="4" class="empty">няма данни</td></tr>';
     body = `
       <div class="month-nav">
         <button data-action="prev-month">◀</button>
@@ -786,7 +767,6 @@ function renderReportView() {
         ${sumCardHtml('Приходи', fmtGBP(s.income), 'in', deltaHtml(s.income, prevS.income, false))}
         ${sumCardHtml('Разходи', fmtGBP(s.expense), 'out', deltaHtml(s.expense, prevS.expense, true))}
         ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + (s.net<0?'neg':''), deltaHtml(s.net, prevS.net, false))}
-        ${sumCardHtml('🛒 Покупки', fmtGBP(s.purchase), 'pur', deltaHtml(s.purchase, prevS.purchase, true))}
       </div>
       ${renderBudgetSection(y, m, s)}
       ${renderMonthlyChart(y, m)}
@@ -797,10 +777,10 @@ function renderReportView() {
       </table>
       <h3>По дни</h3>
       <table class="report-table">
-        <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Покуп.</th><th class="r">Рез.</th></tr></thead>
+        <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Рез.</th></tr></thead>
         <tbody>${dayRows}</tbody>
       </table>
-      <div class="report-note">Покупките се разпределят по вт–нд на съответната седмица. Стотинките се разпределят точно, за да съвпадат сборовете.</div>`;
+      <div class="report-note">Сметките се разпределят по вт–нд. Стотинките се разпределят точно, за да съвпадат сборовете.</div>`;
   } else {
     body = renderArchiveView();
   }
@@ -835,23 +815,21 @@ function renderArchiveView() {
     return '<div class="empty">Все още няма данни за архив.<br>Добави първия си запис от таб „Седмица".</div>';
   }
 
-  let totalIncome = 0, totalExpense = 0, totalPurchase = 0;
+  let totalIncome = 0, totalExpense = 0;
   let rows = '';
   keys.forEach(key => {
     const [y, m] = key.split('-').map(Number);
     const s = monthSummary(y, m - 1);
     totalIncome += s.income;
     totalExpense += s.expense;
-    totalPurchase += s.purchase;
     rows += `<tr data-action="open-month" data-key="${key}" style="cursor:pointer">
       <td><strong>${MONTHS[m-1]} ${y}</strong> <span style="color:var(--muted)">›</span></td>
       <td class="r in">${s.income ? fmtGBP(s.income) : '—'}</td>
       <td class="r out">${s.expense ? fmtGBP(s.expense) : '—'}</td>
-      <td class="r pur">${s.purchase ? fmtGBP(s.purchase) : '—'}</td>
       <td class="r net">${fmtGBP(s.net)}</td>
     </tr>`;
   });
-  const totalNet = totalIncome - totalExpense - totalPurchase;
+  const totalNet = totalIncome - totalExpense;
 
   return `
     <h3>Обобщение по месеци (${keys.length})</h3>
@@ -860,7 +838,6 @@ function renderArchiveView() {
         <th>Месец</th>
         <th class="r">Прих.</th>
         <th class="r">Разх.</th>
-        <th class="r">Покуп.</th>
         <th class="r">Рез.</th>
       </tr></thead>
       <tbody>${rows}</tbody>
@@ -868,7 +845,6 @@ function renderArchiveView() {
         <th>Общо</th>
         <th class="r in">${fmtGBP(totalIncome)}</th>
         <th class="r out">${fmtGBP(totalExpense)}</th>
-        <th class="r pur">${fmtGBP(totalPurchase)}</th>
         <th class="r net">${fmtGBP(totalNet)}</th>
       </tr></tfoot>
     </table>
@@ -884,6 +860,7 @@ function renderLogSearchBar() {
 }
 
 function renderLogView() {
+  if (currentLogType !== 'all' && currentLogType !== 'income' && currentLogType !== 'expense') currentLogType = 'all';
   const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
   const q = currentLogSearch.trim().toLowerCase();
   const isGlobalSearch = q.length > 0;
@@ -1023,7 +1000,6 @@ function renderLogView() {
       <button data-log-type="all" class="${currentLogType==='all'?'active':''}">Всички</button>
       <button data-log-type="income" class="${currentLogType==='income'?'active':''}">Приходи</button>
       <button data-log-type="expense" class="${currentLogType==='expense'?'active':''}">Разходи</button>
-      <button data-log-type="purchase" class="${currentLogType==='purchase'?'active':''}">Покупки</button>
     </div>
     ${statusNote}
     ${html}`;
@@ -1047,7 +1023,7 @@ function startEdit(id) {
   if (!tx) return;
   modalState.open = true;
   modalState.date = tx.date;
-  modalState.type = tx.type;
+  modalState.type = (tx.type === 'income') ? 'income' : 'expense';
   modalState.editId = id;
   modalState.pendingFill = null;
   renderModal();
@@ -1087,7 +1063,7 @@ function applyTemplate(id) {
       form.querySelector('[name="note"]').value = t.note || '';
     }
   } else {
-    modalState.type = t.type;
+    modalState.type = (t.type === 'income') ? 'income' : 'expense';
     modalState.editId = null;
     modalState.pendingFill = { amount: t.amount, category: t.category, note: t.note };
     renderModal();
@@ -1126,6 +1102,7 @@ function saveCurrentAsTemplate() {
   if (section) section.outerHTML = renderTemplatesSection();
 }
 function renderModal() {
+  if (modalState.type !== 'income' && modalState.type !== 'expense') modalState.type = 'expense';
   const m = document.getElementById('modal');
   m.classList.remove('hidden');
   const pf = modalState.pendingFill;
@@ -1149,15 +1126,9 @@ function renderModal() {
     : '<div class="empty">Няма записи</div>';
   const recents = state.recentCategories[modalState.type] || [];
   const catList = recents.map(c => `<option value="${escapeHtml(c)}">`).join('');
-  const activeTabClass = modalState.type === 'purchase' ? 'active tab-purchase' : 'active';
-  const placeholder = modalState.type === 'purchase' ? 'напр. храна, домакински' : (modalState.type === 'income' ? 'напр. заплата' : 'напр. транспорт');
+  const placeholder = modalState.type === 'income' ? 'напр. заплата' : 'напр. транспорт';
 
   const s = daySummary(modalState.date);
-  const rawPurchaseToday = sumTx(modalState.date, 'purchase');
-  const isMonday = d.getDay() === 1;
-  const mondayNote = (isMonday && rawPurchaseToday > 0)
-    ? `<div class="report-note" style="margin-top:8px">ℹ️ Днес има покупка за <strong>${fmtGBP(rawPurchaseToday)}</strong>, която е записана тук, но се разпределя по вторник–неделя на същата седмица.</div>`
-    : '';
   const breakdownHtml = `
     <div class="day-breakdown">
       <h3>Обобщение за деня</h3>
@@ -1166,11 +1137,12 @@ function renderModal() {
           <tr><td>Приходи</td><td class="r in">+${fmtGBP(s.income)}</td></tr>
           <tr><td>Ръчни разходи</td><td class="r out">−${fmtGBP(s.rawExpense)}</td></tr>
           ${s.bills > 0.001 ? `<tr><td>Сметки (разпределени)</td><td class="r bills">−${fmtGBP(s.bills)}</td></tr>` : ''}
-          ${s.purchase > 0.001 ? `<tr><td>🛒 Покупки (разпределени)</td><td class="r pur">−${fmtGBP(s.purchase)}</td></tr>` : ''}
-          <tr style="font-weight:700;border-top:2px solid var(--border)"><td>Резултат</td><td class="r net">${fmtGBP(s.net)}</td></tr>
+          <tr style="font-weight:700;border-top:2px solid var(--border)">
+            <td>Резултат</td>
+            <td class="r ${s.net > 0.005 ? 'in' : (s.net < -0.005 ? 'out' : '')}">${s.net > 0.005 ? '+' : ''}${fmtGBP(s.net)}</td>
+          </tr>
         </tbody>
       </table>
-      ${mondayNote}
     </div>`;
 
   const formAmount = pf ? pf.amount : (editingTx ? editingTx.amount : '');
@@ -1184,7 +1156,7 @@ function renderModal() {
     ? `<button type="button" class="btn-small" data-action="cancel-edit" style="margin-top:6px">Отказ</button>`
     : '';
   const editHint = editingTx
-    ? `<div class="report-note" style="margin-top:4px">Редактираш запис. Смени датата, ако искаш да го преместиш (покупките се преизчисляват по новата седмица).</div>`
+    ? `<div class="report-note" style="margin-top:4px">Редактираш запис. Смени датата, ако искаш да го преместиш.</div>`
     : '';
 
   m.innerHTML = `
@@ -1197,7 +1169,6 @@ function renderModal() {
       <div class="modal-tabs">
         <button data-modal-type="income" class="${modalState.type==='income'?'active':''}">Приход</button>
         <button data-modal-type="expense" class="${modalState.type==='expense'?'active':''}">Разход</button>
-        <button data-modal-type="purchase" class="${modalState.type==='purchase'?activeTabClass:''}">🛒 Покупка</button>
       </div>
       <div class="tx-list">${txHtml}</div>
       <form id="add-tx-form" class="tx-form">
@@ -1230,7 +1201,7 @@ function exportJson() {
 function exportCsv() {
   const rows = [];
   rows.push(['date','type','type_bg','category','amount','note'].join(','));
-  const typeBg = { income: 'Приход', expense: 'Разход', purchase: 'Покупка' };
+  const typeBg = { income: 'Приход', expense: 'Разход' };
   const sorted = [...state.transactions].sort((a,b) => a.date.localeCompare(b.date));
   sorted.forEach(t => {
     rows.push([
@@ -1261,12 +1232,7 @@ function importJson(file) {
         alert('Невалиден файл.'); return;
       }
       if (!confirm('Това ще замени всички текущи данни. Продължи?')) return;
-      data.budgets = data.budgets || {};
-      data.templates = data.templates || [];
-      data.recentCategories = data.recentCategories || { income: [], expense: [], purchase: [] };
-      data.recentCategories.income = data.recentCategories.income || [];
-      data.recentCategories.expense = data.recentCategories.expense || [];
-      data.recentCategories.purchase = data.recentCategories.purchase || [];
+      migrateState(data);
       state = data;
       saveState(); render();
       alert('Готово! Данните са импортирани.');
@@ -1292,10 +1258,13 @@ document.addEventListener('click', e => {
 
   const mt = e.target.closest('[data-modal-type]');
   if (mt) {
-    modalState.type = mt.dataset.modalType;
-    modalState.editId = null;
-    modalState.pendingFill = null;
-    renderModal();
+    const newType = mt.dataset.modalType;
+    if (newType === 'income' || newType === 'expense') {
+      modalState.type = newType;
+      modalState.editId = null;
+      modalState.pendingFill = null;
+      renderModal();
+    }
     return;
   }
 
