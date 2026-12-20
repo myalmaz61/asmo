@@ -1,7 +1,7 @@
 {
   "name": "Моят отчет · Aroma",
   "short_name": "Моят отчет",
-  "description": "Седмичен и месечен отчет с месечни сметки и покупки · Aroma",
+  "description": "Седмичен и месечен отчет с месечни сметки · Aroma",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
