@@ -764,6 +764,7 @@ function renderReportView() {
       <div class="report-note">Разх. = ръчни разходи (разпределени по вт–нд на седмицата) + сметки (разпределени по всички дни без пн). * = въведени в понеделник, разпределени по вт–нд.</div>`;
   } else if (isMonth) {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
+    const workDays = daysInMonth(y, m) - countMondays(y, m);
     let pm = m - 1, py = y;
     if (pm < 0) { pm = 11; py--; }
     const prevS = monthSummary(py, pm);
@@ -782,6 +783,7 @@ function renderReportView() {
       </tr>`;
     }
     if (!dayRows) dayRows = '<tr><td colspan="4" class="empty">няма данни</td></tr>';
+    const avgDaily = workDays > 0 ? s.expense / workDays : 0;
     body = `
       <div class="month-nav">
         <button data-action="prev-month">◀</button>
@@ -798,6 +800,7 @@ function renderReportView() {
         ${sumCardHtml('Разходи', fmtGBP(s.expense), 'out', deltaHtml(s.expense, prevS.expense, true))}
         ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + (s.net<0?'neg':''), deltaHtml(s.net, prevS.net, false))}
       </div>
+      <div class="avg-daily">Средно на ден (без пн): <strong>${fmtGBP(avgDaily)}</strong></div>
       ${renderBudgetSection(y, m, s)}
       ${renderMonthlyChart(y, m)}
       <h3>Сметки за месеца</h3>
