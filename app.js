@@ -1189,8 +1189,15 @@ function renderModal() {
     </div>`;
 
   const formAmount = pf ? pf.amount : (editingTx ? editingTx.amount : '');
-  const formCategory = pf ? escapeHtml(pf.category || '') : (editingTx ? escapeHtml(editingTx.category) : '');
+  const rawCategory = pf ? (pf.category || '') : (editingTx ? (editingTx.category || '') : '');
+  const formCategory = escapeHtml(rawCategory);
   const formNote = pf ? escapeHtml(pf.note || '') : (editingTx && editingTx.note ? escapeHtml(editingTx.note) : '');
+  const chipsHtml = recents.length
+    ? `<div class="cat-chips">
+        ${recents.map(c => `<button type="button" class="cat-chip${rawCategory === c ? ' active' : ''}" data-action="pick-category" data-cat="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join('')}
+        <button type="button" class="cat-chip clear" data-action="clear-category" title="Изчисти" aria-label="Изчисти категорията">✕</button>
+      </div>`
+    : '';
   const dateField = editingTx
     ? `<input type="date" name="edit-date" class="tx-date-input" value="${editingTx.date}">`
     : '';
@@ -1217,6 +1224,7 @@ function renderModal() {
       <form id="add-tx-form" class="tx-form">
         ${dateField}
         <input type="number" step="0.01" min="0.01" name="amount" placeholder="Сума £" required inputmode="decimal" value="${formAmount}">
+        ${chipsHtml}
         <input type="text" name="category" placeholder="${placeholder}" list="cat-list" autocomplete="off" value="${formCategory}">
         <datalist id="cat-list">${catList}</datalist>
         <input type="text" name="note" placeholder="Бележка (по избор)" maxlength="200" autocomplete="off" value="${formNote}">
@@ -1368,6 +1376,32 @@ document.addEventListener('click', e => {
   else if (action === 'close-modal') { closeModal(); }
   else if (action === 'edit-tx') { startEdit(btn.dataset.id); }
   else if (action === 'cancel-edit') { modalState.editId = null; renderModal(); }
+  else if (action === 'pick-category') {
+    const form = document.getElementById('add-tx-form');
+    if (form) {
+      const inp = form.querySelector('[name="category"]');
+      if (inp) {
+        inp.value = btn.dataset.cat || '';
+        form.querySelectorAll('.cat-chip').forEach(chip => {
+          if (chip.classList.contains('clear')) return;
+          chip.classList.toggle('active', chip.dataset.cat === inp.value);
+        });
+      }
+    }
+  }
+  else if (action === 'clear-category') {
+    const form = document.getElementById('add-tx-form');
+    if (form) {
+      const inp = form.querySelector('[name="category"]');
+      if (inp) {
+        inp.value = '';
+        form.querySelectorAll('.cat-chip').forEach(chip => {
+          if (chip.classList.contains('clear')) return;
+          chip.classList.remove('active');
+        });
+      }
+    }
+  }
   else if (action === 'clear-log-search') {
     currentLogSearch = '';
     render();
@@ -1436,17 +1470,26 @@ document.addEventListener('click', e => {
   else if (action === 'save-template') { saveCurrentAsTemplate(); }
 });
 
-/* --- Live search input --- */
+/* --- Live search & chip active state --- */
 document.addEventListener('input', e => {
-  if (e.target.id !== 'log-search') return;
-  const selStart = e.target.selectionStart;
-  const selEnd = e.target.selectionEnd;
-  currentLogSearch = e.target.value;
-  render();
-  const inp = document.getElementById('log-search');
-  if (inp) {
-    inp.focus();
-    try { inp.setSelectionRange(selStart, selEnd); } catch(_) {}
+  if (e.target.id === 'log-search') {
+    const selStart = e.target.selectionStart;
+    const selEnd = e.target.selectionEnd;
+    currentLogSearch = e.target.value;
+    render();
+    const inp = document.getElementById('log-search');
+    if (inp) {
+      inp.focus();
+      try { inp.setSelectionRange(selStart, selEnd); } catch(_) {}
+    }
+    return;
+  }
+  if (e.target.name === 'category' && e.target.closest && e.target.closest('#add-tx-form')) {
+    const val = e.target.value;
+    e.target.closest('#add-tx-form').querySelectorAll('.cat-chip').forEach(chip => {
+      if (chip.classList.contains('clear')) return;
+      chip.classList.toggle('active', chip.dataset.cat === val);
+    });
   }
 });
 
