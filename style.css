@@ -508,6 +508,62 @@ main#app.anim-fade           { animation: fadeIn .18s ease-out; }
 }
 .undo-toast-btn:active { opacity: 0.85; }
 
+/* ============================================================
+   V34: PWA install banner
+   ============================================================ */
+.install-banner {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  z-index: 35;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: none;
+  align-items: center;
+  gap: 10px;
+  box-shadow: var(--shadow-fab);
+}
+.install-banner.show { display: flex; }
+.install-banner-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.install-banner-btn {
+  background: var(--primary);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.install-banner-btn:active { opacity: 0.9; }
+.install-banner-close {
+  background: none;
+  border: none;
+  color: var(--muted);
+  font-size: 16px;
+  padding: 4px 8px;
+  cursor: pointer;
+  border-radius: 6px;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.install-banner-close:active { background: var(--bg); }
+body.install-banner-visible .fab-today { display: none; }
+
 @media print {
   .app-header,
   .bottom-nav,
@@ -520,7 +576,8 @@ main#app.anim-fade           { animation: fadeIn .18s ease-out; }
   .btn-small,
   .btn-primary,
   .btn-icon,
-  .fab-today {
+  .fab-today,
+  .install-banner {
     display: none !important;
   }
   html, body { background: #fff !important; color: #000 !important; }
