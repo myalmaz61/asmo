@@ -190,6 +190,26 @@ function todayBtnHtml(isCurrent) {
   return `<button class="btn-small" data-action="go-today" ${isCurrent ? 'disabled' : ''} style="margin-left:6px;${isCurrent ? 'opacity:0.4' : ''}">Днес</button>`;
 }
 
+/* --- V30: Плаващ бутон „Днес" --- */
+function updateFabToday() {
+  const fab = document.getElementById('fab-today');
+  if (!fab) return;
+  let shouldShow = false;
+  if (currentView === 'week') {
+    shouldShow = !isThisWeek();
+  } else if (currentView === 'bills') {
+    shouldShow = !isThisMonth();
+  } else if (currentView === 'report') {
+    if (currentReportType === 'week') shouldShow = !isThisWeek();
+    else if (currentReportType === 'month') shouldShow = !isThisMonth();
+    // archive → false
+  } else if (currentView === 'log') {
+    const isGlobal = !!(currentLogSearch.trim() || currentLogDateFrom || currentLogDateTo);
+    if (!isGlobal) shouldShow = !isThisMonth();
+  }
+  fab.classList.toggle('show', shouldShow);
+}
+
 /* --- Bill calculations --- */
 function billAmountForMonth(bill, y, m) {
   const key = monthKey(y, m);
@@ -783,6 +803,7 @@ function render() {
   document.querySelectorAll('.bottom-nav button').forEach(b => {
     b.classList.toggle('active', b.dataset.view === currentView);
   });
+  updateFabToday();
 }
 
 function renderWeekView() {
