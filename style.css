@@ -146,8 +146,18 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
 .report-view h3 { font-size: 14px; color: var(--muted); margin: 14px 0 8px; font-weight: 600; }
 .report-note { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
 
-.backup-bar { display: flex; gap: 8px; margin-top: 16px; margin-bottom: 10px; }
-.backup-bar .btn-small { flex: 1; padding: 10px; }
+/* Backup bar (V24) — 2×2 на тесен екран, 4 в ред на ≥480px */
+.backup-bar {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 16px;
+  margin-bottom: 10px;
+}
+.backup-bar .btn-small { padding: 10px; text-align: center; }
+@media (min-width: 480px) {
+  .backup-bar { grid-template-columns: repeat(4, 1fr); }
+}
 
 /* Log / Записи */
 .log-week { margin-bottom: 18px; }
