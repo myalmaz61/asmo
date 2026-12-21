@@ -25,6 +25,12 @@ function countMondays(y, m) {
   return c;
 }
 function monthKey(y, m) { return `${y}-${String(m+1).padStart(2,'0')}`; }
+function fmtDateShort(iso) {
+  if (!iso) return '';
+  const p = iso.split('-');
+  if (p.length !== 3) return iso;
+  return `${p[2]}.${p[1]}`;
+}
 function fmtGBP(n) {
   const v = Math.round(n * 100) / 100;
   const sign = v < 0 ? '−' : '';
@@ -77,6 +83,9 @@ let currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth()
 let currentReportType = 'week';
 let currentLogType = 'all';
 let currentLogSearch = '';
+let currentLogDateFrom = '';
+let currentLogDateTo = '';
+let logDateFilterOpen = false;
 let modalState = { open: false, date: null, type: 'expense', editId: null, pendingFill: null };
 let textExportState = { open: false, text: '', title: '' };
 let lastDeleted = null;
@@ -1029,9 +1038,41 @@ function renderArchiveView() {
 function renderLogSearchBar() {
   const q = currentLogSearch;
   return `<div style="display:flex;gap:6px;margin:8px 0 4px;align-items:center">
-    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория или бележка (всички месеци)…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
+    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория или бележка…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
     ${q ? `<button type="button" class="btn-icon" data-action="clear-log-search" title="Изчисти търсенето" aria-label="Изчисти търсенето">✕</button>` : ''}
   </div>`;
+}
+
+function renderLogDateFilterBar() {
+  const hasFilter = !!(currentLogDateFrom || currentLogDateTo);
+  const fromShort = fmtDateShort(currentLogDateFrom);
+  const toShort = fmtDateShort(currentLogDateTo);
+  const showPanel = logDateFilterOpen;
+  const arrow = showPanel ? ' ▴' : ' ▾';
+
+  let btnLabel;
+  if (hasFilter) {
+    const left = fromShort || '…';
+    const right = toShort || '…';
+    btnLabel = `📅 ${left} – ${right}${arrow}`;
+  } else {
+    btnLabel = `📅 Филтър по дата${arrow}`;
+  }
+
+  return `
+    <div style="display:flex;gap:6px;margin:0 0 6px;align-items:center;flex-wrap:wrap">
+      <button type="button" class="btn-small log-date-btn${hasFilter ? ' active' : ''}" data-action="toggle-log-date-filter">
+        ${btnLabel}
+      </button>
+      ${hasFilter ? `<button type="button" class="btn-icon danger" data-action="clear-log-date-filter" title="Изчисти филтъра" aria-label="Изчисти филтъра">✕</button>` : ''}
+    </div>
+    ${showPanel ? `
+      <div class="log-date-panel">
+        <label>От<input type="date" id="log-date-from" value="${currentLogDateFrom}"></label>
+        <label>До<input type="date" id="log-date-to" value="${currentLogDateTo}"></label>
+      </div>
+    ` : ''}
+  `;
 }
 
 function renderLogView() {
@@ -1039,13 +1080,26 @@ function renderLogView() {
   const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
   const q = currentLogSearch.trim().toLowerCase();
   const isGlobalSearch = q.length > 0;
+  const hasDateFilter = !!(currentLogDateFrom || currentLogDateTo);
+  const isGlobal = isGlobalSearch || hasDateFilter;
 
-  const baseTx = isGlobalSearch
-    ? state.transactions
-    : state.transactions.filter(t => {
-        const d = parseDate(t.date);
-        return d.getFullYear() === y && d.getMonth() === m;
-      });
+  let dateFrom = currentLogDateFrom;
+  let dateTo = currentLogDateTo;
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    [dateFrom, dateTo] = [dateTo, dateFrom];
+  }
+
+  let baseTx;
+  if (isGlobal) {
+    baseTx = state.transactions.slice();
+  } else {
+    baseTx = state.transactions.filter(t => {
+      const d = parseDate(t.date);
+      return d.getFullYear() === y && d.getMonth() === m;
+    });
+  }
+  if (dateFrom) baseTx = baseTx.filter(t => t.date >= dateFrom);
+  if (dateTo) baseTx = baseTx.filter(t => t.date <= dateTo);
 
   const typeFiltered = baseTx.filter(t => currentLogType === 'all' || t.type === currentLogType);
   const filtered = isGlobalSearch
@@ -1057,7 +1111,7 @@ function renderLogView() {
   let html = '';
   let statusNote = '';
 
-  if (isGlobalSearch) {
+  if (isGlobal) {
     const byMonth = {};
     filtered.forEach(t => {
       const d = parseDate(t.date);
@@ -1112,9 +1166,16 @@ function renderLogView() {
     });
 
     if (filtered.length === 0) {
-      statusNote = `<div class="report-note" style="margin:8px 0">Няма съвпадения за <strong>„${escapeHtml(currentLogSearch.trim())}"</strong> в нито един месец.</div>`;
+      if (isGlobalSearch) {
+        statusNote = `<div class="report-note" style="margin:8px 0">Няма съвпадения за <strong>„${escapeHtml(currentLogSearch.trim())}"</strong>${hasDateFilter ? ' в избрания период' : ''}.</div>`;
+      } else {
+        statusNote = '<div class="report-note" style="margin:8px 0">Няма записи в избрания период.</div>';
+      }
     } else {
-      statusNote = `<div class="report-note" style="margin:8px 0">Показани <strong>${filtered.length}</strong> от <strong>${typeFiltered.length}</strong> записа в <strong>${monthKeys.length}</strong> ${monthKeys.length === 1 ? 'месец' : 'месеца'}.</div>`;
+      const countLabel = isGlobalSearch
+        ? `Показани <strong>${filtered.length}</strong> от <strong>${typeFiltered.length}</strong> записа`
+        : `<strong>${filtered.length}</strong> ${filtered.length === 1 ? 'запис' : 'записа'}`;
+      statusNote = `<div class="report-note" style="margin:8px 0">${countLabel} в <strong>${monthKeys.length}</strong> ${monthKeys.length === 1 ? 'месец' : 'месеца'}.</div>`;
     }
   } else {
     const weeks = {};
@@ -1159,8 +1220,8 @@ function renderLogView() {
     }
   }
 
-  const navHtml = isGlobalSearch
-    ? `<div class="month-nav" style="justify-content:center"><span class="month-label" style="opacity:0.7">🔍 Търсене във всички месеци</span></div>`
+  const navHtml = isGlobal
+    ? ''
     : `<div class="month-nav">
         <button data-action="prev-month">◀</button>
         <span class="month-label">${MONTHS[m]} ${y}</span>
@@ -1171,6 +1232,7 @@ function renderLogView() {
   return `
     ${navHtml}
     ${renderLogSearchBar()}
+    ${renderLogDateFilterBar()}
     <div class="report-tabs">
       <button data-log-type="all" class="${currentLogType==='all'?'active':''}">Всички</button>
       <button data-log-type="income" class="${currentLogType==='income'?'active':''}">Приходи</button>
@@ -1554,6 +1616,16 @@ document.addEventListener('click', e => {
     const inp = document.getElementById('log-search');
     if (inp) inp.focus();
   }
+  else if (action === 'toggle-log-date-filter') {
+    logDateFilterOpen = !logDateFilterOpen;
+    render();
+  }
+  else if (action === 'clear-log-date-filter') {
+    currentLogDateFrom = '';
+    currentLogDateTo = '';
+    logDateFilterOpen = false;
+    render();
+  }
   else if (action === 'add-bill') {
     state.bills.push({ id: uid(), name: 'Нова сметка', forecast: 0, actuals: {}, note: '' });
     saveState(); render();
@@ -1650,6 +1722,22 @@ document.addEventListener('change', e => {
   if (e.target.id === 'import-file' && e.target.files && e.target.files[0]) {
     importJson(e.target.files[0]);
     e.target.value = '';
+    return;
+  }
+  if (e.target.id === 'log-date-from') {
+    currentLogDateFrom = e.target.value || '';
+    if (currentLogDateFrom && currentLogDateTo && currentLogDateFrom > currentLogDateTo) {
+      [currentLogDateFrom, currentLogDateTo] = [currentLogDateTo, currentLogDateFrom];
+    }
+    render();
+    return;
+  }
+  if (e.target.id === 'log-date-to') {
+    currentLogDateTo = e.target.value || '';
+    if (currentLogDateFrom && currentLogDateTo && currentLogDateFrom > currentLogDateTo) {
+      [currentLogDateFrom, currentLogDateTo] = [currentLogDateTo, currentLogDateFrom];
+    }
+    render();
     return;
   }
   if (e.target.dataset && e.target.dataset.budget) {
@@ -1784,7 +1872,7 @@ function swipeNext() {
       render();
     }
   } else if (currentView === 'log') {
-    if (!currentLogSearch.trim()) {
+    if (!currentLogSearch.trim() && !currentLogDateFrom && !currentLogDateTo) {
       currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1);
       render();
     }
@@ -1807,7 +1895,7 @@ function swipePrev() {
       render();
     }
   } else if (currentView === 'log') {
-    if (!currentLogSearch.trim()) {
+    if (!currentLogSearch.trim() && !currentLogDateFrom && !currentLogDateTo) {
       currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1);
       render();
     }
