@@ -67,7 +67,7 @@ function amountMatchesQuery(amount, rawQuery) {
   return amount.toFixed(2).includes(norm);
 }
 
-/* --- V28: транслитерация BG → Latin (официална българска система) --- */
+/* --- V28: транслитерация BG → Latin --- */
 function transliterate(str) {
   if (str == null) return '';
   const map = {
@@ -164,6 +164,77 @@ function toggleHaptics() {
 }
 function initHaptics() {
   applyHapticsUi();
+}
+
+/* --- V34: PWA install banner --- */
+let deferredInstallPrompt = null;
+
+function getInstallDismissedUntil() {
+  const v = localStorage.getItem('moqt-otchet-install-dismiss');
+  if (!v) return 0;
+  const t = parseInt(v, 10);
+  return isNaN(t) ? 0 : t;
+}
+function isStandalone() {
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+         window.navigator.standalone === true;
+}
+function canShowInstallBanner() {
+  if (!deferredInstallPrompt) return false;
+  if (isStandalone()) return false;
+  if (Date.now() < getInstallDismissedUntil()) return false;
+  return true;
+}
+function showInstallBanner() {
+  if (!canShowInstallBanner()) return;
+  const banner = document.getElementById('install-banner');
+  if (!banner) return;
+  banner.classList.add('show');
+  document.body.classList.add('install-banner-visible');
+}
+function hideInstallBanner() {
+  const banner = document.getElementById('install-banner');
+  if (banner) banner.classList.remove('show');
+  document.body.classList.remove('install-banner-visible');
+}
+function dismissInstallBanner(days) {
+  const until = Date.now() + (days || 30) * 24 * 60 * 60 * 1000;
+  localStorage.setItem('moqt-otchet-install-dismiss', String(until));
+  hideInstallBanner();
+}
+async function triggerInstall() {
+  if (!deferredInstallPrompt) return;
+  haptic(10);
+  hideInstallBanner();
+  try {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    if (choice && choice.outcome === 'accepted') {
+      haptic(20);
+    } else {
+      dismissInstallBanner(7);
+    }
+  } catch(e) {
+    deferredInstallPrompt = null;
+  }
+}
+function initInstallPrompt() {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    if (canShowInstallBanner()) {
+      setTimeout(showInstallBanner, 1200);
+    }
+  });
+  window.addEventListener('appinstalled', () => {
+    hideInstallBanner();
+    deferredInstallPrompt = null;
+    haptic(20);
+  });
+  if (isStandalone()) {
+    hideInstallBanner();
+  }
 }
 
 /* --- State --- */
@@ -358,7 +429,7 @@ function monthSummary(y, m) {
   return { income, rawExpense, bills, expense, net: income - expense };
 }
 
-/* --- V21: Прогноза до края на месеца (само за текущия месец) --- */
+/* --- V21: Прогноза до края на месеца --- */
 function forecastMonthExpense(y, m) {
   const now = new Date();
   if (now.getFullYear() !== y || now.getMonth() !== m) return null;
@@ -374,7 +445,7 @@ function forecastMonthExpense(y, m) {
   return { forecast: (spent / elapsedWork) * totalWork, spent, elapsedWork, totalWork };
 }
 
-/* --- V23: Топ 5 категории (само ръчни разходи) --- */
+/* --- V23: Топ 5 категории --- */
 function topCategoriesForMonth(y, m) {
   const totals = {};
   let grandTotal = 0;
@@ -600,7 +671,7 @@ function generateMonthReportText(y, m) {
   return lines.join('\n');
 }
 
-/* --- V25: TSV таблица „По дни" за Excel/Sheets --- */
+/* --- V25: TSV таблица „По дни" --- */
 function generateMonthTableTsv(y, m) {
   const lines = [];
   lines.push(['Ден', 'Приходи', 'Разходи', 'Резултат'].join('\t'));
@@ -764,7 +835,7 @@ function svgGroupedBars(groups, series) {
   return svg;
 }
 
-/* V22: графика по дни — реални (въведени) разходи */
+/* V22: графика по дни --- */
 function svgDailyBars(items) {
   const W = 360, H = 200;
   const pad = { top: 24, right: 12, bottom: 40, left: 12 };
@@ -1845,6 +1916,8 @@ document.addEventListener('click', e => {
     if (section) section.outerHTML = renderTemplatesSection();
   }
   else if (action === 'save-template') { saveCurrentAsTemplate(); }
+  else if (action === 'install-pwa') { triggerInstall(); }
+  else if (action === 'dismiss-install') { haptic(10); dismissInstallBanner(30); }
 });
 
 /* --- Live search & chip active state --- */
@@ -2073,6 +2146,7 @@ function swipePrev() {
 /* --- Init --- */
 initTheme();
 initHaptics();
+initInstallPrompt();
 render();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('service-worker.js').catch(() => {}));
