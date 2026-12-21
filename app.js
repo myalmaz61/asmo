@@ -254,6 +254,52 @@ function forecastMonthExpense(y, m) {
   return { forecast: (spent / elapsedWork) * totalWork, spent, elapsedWork, totalWork };
 }
 
+/* --- V23: Топ 5 категории (само ръчни разходи) --- */
+function topCategoriesForMonth(y, m) {
+  const totals = {};
+  let grandTotal = 0;
+  state.transactions.forEach(t => {
+    if (t.type !== 'expense') return;
+    const d = parseDate(t.date);
+    if (d.getFullYear() !== y || d.getMonth() !== m) return;
+    const cat = (t.category || '').trim() || 'Без категория';
+    totals[cat] = (totals[cat] || 0) + t.amount;
+    grandTotal += t.amount;
+  });
+  const arr = Object.entries(totals)
+    .map(([category, amount]) => ({
+      category,
+      amount,
+      pct: grandTotal > 0 ? (amount / grandTotal) * 100 : 0
+    }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 5);
+  return { items: arr, total: grandTotal };
+}
+
+function renderTopCategories(y, m) {
+  const { items, total } = topCategoriesForMonth(y, m);
+  if (!items.length) {
+    return `<div class="chart-wrap"><div class="chart-title">Топ 5 категории (разходи)</div><div class="empty">Няма разходи за този месец</div></div>`;
+  }
+  const rows = items.map((it, i) => {
+    const pctStr = Math.round(it.pct) + '%';
+    const width = Math.min(100, Math.max(0, it.pct));
+    return `<div class="top-cat-row">
+      <div class="top-cat-num">${i + 1}</div>
+      <div class="top-cat-name">${escapeHtml(it.category)}</div>
+      <div class="top-cat-amount">${fmtGBP(it.amount)}</div>
+      <div class="top-cat-bar"><div class="top-cat-fill" style="width:${width.toFixed(1)}%"></div></div>
+      <div class="top-cat-pct">${pctStr}</div>
+    </div>`;
+  }).join('');
+  return `<div class="chart-wrap">
+    <div class="chart-title">Топ 5 категории (разходи)</div>
+    <div class="top-cat-list">${rows}</div>
+    <div class="top-cat-total">Общо: <strong>${fmtGBP(total)}</strong></div>
+  </div>`;
+}
+
 /* --- Formatting --- */
 function formatWeekLabel(start, end) {
   const sD = start.getDate(), eD = end.getDate();
@@ -870,6 +916,7 @@ function renderReportView() {
       ${renderBudgetSection(y, m, s)}
       ${renderMonthlyChart(y, m)}
       ${renderDailyChart(y, m)}
+      ${renderTopCategories(y, m)}
       <h3>Сметки за месеца</h3>
       <table class="report-table">
         <thead><tr><th>Сметка</th><th class="r">Сума</th></tr></thead>
