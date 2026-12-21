@@ -78,7 +78,7 @@ let currentReportType = 'week';
 let currentLogType = 'all';
 let currentLogSearch = '';
 let modalState = { open: false, date: null, type: 'expense', editId: null, pendingFill: null };
-let textExportState = { open: false, text: '' };
+let textExportState = { open: false, text: '', title: '' };
 let lastDeleted = null;
 let toastTimer = null;
 
@@ -480,14 +480,39 @@ function generateMonthReportText(y, m) {
   return lines.join('\n');
 }
 
+/* --- V25: TSV таблица „По дни" за Excel/Sheets --- */
+function generateMonthTableTsv(y, m) {
+  const lines = [];
+  lines.push(['Ден', 'Приходи', 'Разходи', 'Резултат'].join('\t'));
+  const days = daysInMonth(y, m);
+  let totalIncome = 0, totalExpense = 0, totalNet = 0;
+  for (let i = 1; i <= days; i++) {
+    const d = new Date(y, m, i);
+    const ds = ymd(d);
+    const s = daySummary(ds);
+    if (!s.income && !s.expense && !s.rawExpense) continue;
+    totalIncome += s.income;
+    totalExpense += s.expense;
+    totalNet += s.net;
+    lines.push([
+      ds,
+      s.income.toFixed(2),
+      s.expense.toFixed(2),
+      s.net.toFixed(2)
+    ].join('\t'));
+  }
+  lines.push(['ОБЩО', totalIncome.toFixed(2), totalExpense.toFixed(2), totalNet.toFixed(2)].join('\t'));
+  return lines.join('\n');
+}
+
 /* --- Text export modal --- */
-function openTextExport(text) {
+function openTextExport(text, title) {
   if (modalState.open) closeModal();
-  textExportState = { open: true, text };
+  textExportState = { open: true, text, title: title || '📋 Текст за копиране' };
   renderTextExportModal();
 }
 function closeTextExport() {
-  textExportState = { open: false, text: '' };
+  textExportState = { open: false, text: '', title: '' };
   const m = document.getElementById('modal');
   if (!m) return;
   m.classList.add('hidden');
@@ -496,11 +521,12 @@ function closeTextExport() {
 function renderTextExportModal() {
   const m = document.getElementById('modal');
   m.classList.remove('hidden');
+  const title = textExportState.title || '📋 Текст за копиране';
   m.innerHTML = `
     <div class="modal-backdrop" data-action="close-text-export"></div>
     <div class="modal-sheet">
       <div class="modal-header">
-        <h2>📋 Текст за копиране</h2>
+        <h2>${escapeHtml(title)}</h2>
         <button class="btn-icon" data-action="close-text-export">✕</button>
       </div>
       <p style="font-size:13px;color:var(--muted,#6b7280);margin:0 0 8px">
@@ -902,8 +928,9 @@ function renderReportView() {
         <button data-action="next-month">▶</button>
         ${todayBtnHtml(isThisMonth())}
       </div>
-      <div style="text-align:right;margin-bottom:8px">
+      <div style="margin-bottom:8px;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">
         <button class="btn-small" data-action="copy-month-text">📋 Копирай текст</button>
+        <button class="btn-small" data-action="copy-month-table">📋 Копирай таблица</button>
       </div>
       <h3>Обобщение</h3>
       <div class="summary-grid">
@@ -1569,6 +1596,12 @@ document.addEventListener('click', e => {
   }
   else if (action === 'copy-month-text') {
     openTextExport(generateMonthReportText(currentMonthStart.getFullYear(), currentMonthStart.getMonth()));
+  }
+  else if (action === 'copy-month-table') {
+    openTextExport(
+      generateMonthTableTsv(currentMonthStart.getFullYear(), currentMonthStart.getMonth()),
+      '📋 Таблица за копиране'
+    );
   }
   else if (action === 'close-text-export') { closeTextExport(); }
   else if (action === 'try-copy') { tryCopyText(); }
