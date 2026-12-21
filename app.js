@@ -76,22 +76,63 @@ function transliterate(str) {
   return String(str).replace(/[\u0400-\u04FF]/g, ch => map[ch] || ch);
 }
 
-/* --- Theme --- */
-function initTheme() {
+/* --- V31: Theme (3-state: auto / light / dark) --- */
+function getSavedTheme() {
   const saved = localStorage.getItem(THEME_KEY);
-  const theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  applyTheme(theme);
+  if (saved === 'light' || saved === 'dark' || saved === 'auto') return saved;
+  return null;
 }
-function applyTheme(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
+function getEffectiveTheme() {
+  const saved = getSavedTheme();
+  if (saved === 'light' || saved === 'dark') return saved;
+  return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+}
+function applyTheme() {
+  const effective = getEffectiveTheme();
+  const saved = getSavedTheme() || 'auto';
+  document.documentElement.setAttribute('data-theme', effective);
   const btn = document.getElementById('theme-toggle');
-  if (btn) btn.textContent = theme === 'dark' ? '☀️' : '🌙';
+  if (btn) {
+    if (saved === 'auto') {
+      btn.textContent = '🌗';
+      btn.title = 'Тема: Авто (следва системата)';
+      btn.setAttribute('aria-label', 'Тема: Авто. Натисни за светла');
+    } else if (saved === 'light') {
+      btn.textContent = '☀️';
+      btn.title = 'Тема: Светла';
+      btn.setAttribute('aria-label', 'Тема: Светла. Натисни за тъмна');
+    } else {
+      btn.textContent = '🌙';
+      btn.title = 'Тема: Тъмна';
+      btn.setAttribute('aria-label', 'Тема: Тъмна. Натисни за авто');
+    }
+  }
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', effective === 'dark' ? '#4b90f7' : '#2563eb');
+  }
 }
 function toggleTheme() {
-  const cur = document.documentElement.getAttribute('data-theme') || 'light';
-  const next = cur === 'dark' ? 'light' : 'dark';
+  const cur = getSavedTheme() || 'auto';
+  let next;
+  if (cur === 'auto') next = 'light';
+  else if (cur === 'light') next = 'dark';
+  else next = 'auto';
   localStorage.setItem(THEME_KEY, next);
-  applyTheme(next);
+  applyTheme();
+}
+function initTheme() {
+  applyTheme();
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handler = () => {
+      if ((getSavedTheme() || 'auto') === 'auto') {
+        applyTheme();
+      }
+    };
+    if (mq.addEventListener) mq.addEventListener('change', handler);
+    else if (mq.addListener) mq.addListener(handler);
+  }
 }
 
 /* --- State --- */
@@ -202,7 +243,6 @@ function updateFabToday() {
   } else if (currentView === 'report') {
     if (currentReportType === 'week') shouldShow = !isThisWeek();
     else if (currentReportType === 'month') shouldShow = !isThisMonth();
-    // archive → false
   } else if (currentView === 'log') {
     const isGlobal = !!(currentLogSearch.trim() || currentLogDateFrom || currentLogDateTo);
     if (!isGlobal) shouldShow = !isThisMonth();
@@ -429,7 +469,7 @@ function renderBudgetSection(y, m, s) {
   function budgetInput(type, val, label) {
     return `<label style="display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px">
       <span>${label}</span>
-      <span style="display:flex;align-items:center">£<input type="number" step="0.01" min="0" inputmode="decimal" data-budget="${type}" data-y="${y}" data-m="${m}" value="${val || ''}" placeholder="0" style="width:90px;margin-left:4px;padding:4px 8px;border-radius:6px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:13px;text-align:right"></span>
+      <span style="display:flex;align-items:center">£<input type="number" step="0.01" min="0" inputmode="decimal" data-budget="${type}" data-y="${y}" data-m="${m}" value="${val || ''}" placeholder="0" style="width:90px;margin-left:4px;padding:4px 8px;border-radius:6px;border:1px solid var(--border,#d0d7de);background:var(--input-bg,#fafafa);color:inherit;font-size:13px;text-align:right"></span>
     </label>`;
   }
 
@@ -871,7 +911,7 @@ function renderBillsView() {
             <label>Прогноза £<input type="number" step="0.01" min="0" inputmode="decimal" data-field="forecast" value="${b.forecast ?? ''}"></label>
             <label>Реално за месеца £<input type="number" step="0.01" min="0" inputmode="decimal" data-field="actual" value="${actualVal}" placeholder="не е потвърдено"></label>
           </div>
-          <input type="text" class="bill-note" data-field="note" value="${escapeHtml(b.note || '')}" placeholder="Бележка (по избор)" maxlength="200" autocomplete="off" style="width:100%;margin-top:6px;padding:6px 8px;border-radius:6px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:12px;box-sizing:border-box">
+          <input type="text" class="bill-note" data-field="note" value="${escapeHtml(b.note || '')}" placeholder="Бележка (по избор)" maxlength="200" autocomplete="off" style="width:100%;margin-top:6px;padding:6px 8px;border-radius:6px;border:1px solid var(--border,#d0d7de);background:var(--input-bg,#fafafa);color:inherit;font-size:12px;box-sizing:border-box">
           <div class="bill-meta">${billMetaHtml(b, y, m)}</div>
           ${confirmed ? `<div class="bill-actions"><button class="btn-small" data-action="copy-actual-forecast" data-id="${b.id}">📋 Копирай реалното като прогноза</button></div>` : ''}
         </div>`;
@@ -1081,7 +1121,7 @@ function renderArchiveView() {
 function renderLogSearchBar() {
   const q = currentLogSearch;
   return `<div style="display:flex;gap:6px;margin:8px 0 4px;align-items:center">
-    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория, бележка или сума…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
+    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория, бележка или сума…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--input-bg,#fafafa);color:inherit;font-size:14px;min-width:0">
     ${q ? `<button type="button" class="btn-icon" data-action="clear-log-search" title="Изчисти търсенето" aria-label="Изчисти търсенето">✕</button>` : ''}
   </div>`;
 }
@@ -1180,7 +1220,7 @@ function renderLogView() {
       });
       const weekStarts = Object.keys(weeks).sort().reverse();
 
-      html += `<div style="font-size:15px;font-weight:700;margin:12px 0 6px;padding:6px 10px;background:var(--card,#f3f4f6);border-radius:6px">${MONTHS[mm-1]} ${yy}</div>`;
+      html += `<div style="font-size:15px;font-weight:700;margin:12px 0 6px;padding:6px 10px;background:var(--bg);border-radius:6px">${MONTHS[mm-1]} ${yy}</div>`;
 
       weekStarts.forEach(ws => {
         const wsDate = parseDate(ws), weDate = addDays(wsDate, 6);
@@ -1195,7 +1235,7 @@ function renderLogView() {
             <div class="tx-list">`;
           txs.forEach(t => {
             const noteHtml = t.note
-              ? `<span style="display:block;font-size:11px;color:var(--muted,#6b7280);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
+              ? `<span style="display:block;font-size:11px;color:var(--muted);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
               : '';
             html += `<div class="tx-row">
               <span class="tx-cat">${escapeHtml(t.category)}${noteHtml}</span>
@@ -1246,7 +1286,7 @@ function renderLogView() {
           <div class="tx-list">`;
         txs.forEach(t => {
           const noteHtml = t.note
-            ? `<span style="display:block;font-size:11px;color:var(--muted,#6b7280);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
+            ? `<span style="display:block;font-size:11px;color:var(--muted);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
             : '';
           html += `<div class="tx-row">
             <span class="tx-cat">${escapeHtml(t.category)}${noteHtml}</span>
@@ -1314,15 +1354,15 @@ function renderTemplatesSection() {
   const templates = state.templates || [];
   let inner;
   if (!templates.length) {
-    inner = `<div style="padding:10px;border:1px dashed var(--border,#d0d7de);border-radius:6px;text-align:center;font-size:13px;color:var(--muted,#6b7280)">
+    inner = `<div style="padding:10px;border:1px dashed var(--border);border-radius:6px;text-align:center;font-size:13px;color:var(--muted)">
       🔁 Няма шаблони.<br>Запази текущата форма, за да я преизползваш.
       <div style="margin-top:8px"><button type="button" class="btn-small" data-action="save-template">💾 Запази като шаблон</button></div>
     </div>`;
   } else {
-    const items = templates.map(t => `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--border,#d0d7de);border-radius:6px;margin-bottom:6px;font-size:13px">
+    const items = templates.map(t => `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;font-size:13px">
       <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
         <strong>${escapeHtml(t.name)}</strong>
-        <span style="color:var(--muted,#6b7280)">· ${fmtGBP(t.amount)}${t.dayOfMonth ? ` · ден ${t.dayOfMonth}` : ''}</span>
+        <span style="color:var(--muted)">· ${fmtGBP(t.amount)}${t.dayOfMonth ? ` · ден ${t.dayOfMonth}` : ''}</span>
       </span>
       <button type="button" class="btn-small" data-action="apply-template" data-id="${t.id}">Приложи</button>
       <button type="button" class="btn-icon danger" data-action="delete-template" data-id="${t.id}" title="Изтрий">✕</button>
@@ -1397,7 +1437,7 @@ function renderModal() {
   let txHtml = filtered.length
     ? filtered.map(t => {
         const noteHtml = t.note
-          ? `<span style="display:block;font-size:11px;color:var(--muted,#6b7280);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
+          ? `<span style="display:block;font-size:11px;color:var(--muted);margin-top:2px;font-weight:400;word-break:break-word">${escapeHtml(t.note)}</span>`
           : '';
         return `<div class="tx-row ${editingTx && editingTx.id === t.id ? 'editing' : ''}">
           <span class="tx-cat">${escapeHtml(t.category)}${noteHtml}</span>
@@ -1590,7 +1630,7 @@ function performUndo() {
 
 /* --- Event delegation --- */
 document.addEventListener('click', e => {
-  if (e.target.id === 'theme-toggle') { toggleTheme(); return; }
+  if (e.target.id === 'theme-toggle' || e.target.closest('#theme-toggle')) { toggleTheme(); return; }
 
   const nav = e.target.closest('.bottom-nav button');
   if (nav) { currentView = nav.dataset.view; render(); return; }
