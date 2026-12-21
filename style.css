@@ -1,8 +1,5 @@
 * { box-sizing: border-box; }
 
-/* ============================================================
-   V31: Theme tokens
-   ============================================================ */
 :root {
   --bg: #f4f6fa; --card: #fff; --text: #111827; --muted: #6b7280;
   --border: #e5e7eb; --primary: #2563eb;
@@ -33,9 +30,9 @@ body {
   padding-bottom: calc(70px + env(safe-area-inset-bottom));
   -webkit-tap-highlight-color: transparent;
   transition: background-color .2s ease, color .2s ease;
+  overflow-x: clip; /* V32: предотвратява хоризонтален скрол при slide анимация (не чупи sticky) */
 }
 
-/* Smooth theme transition on key surfaces */
 .app-header,
 .bottom-nav,
 .bottom-nav button,
@@ -57,14 +54,12 @@ body {
   transition: background-color .2s ease, border-color .2s ease, color .2s ease;
 }
 
-/* Text selection & scrollbar */
 ::selection { background: var(--primary); color: #fff; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
-/* Accessible focus rings */
 button:focus-visible,
 .btn-small:focus-visible,
 .btn-primary:focus-visible,
@@ -92,6 +87,32 @@ button:focus-visible,
 }
 
 main { padding: 14px; max-width: 600px; margin: 0 auto; }
+
+/* ============================================================
+   V32: Анимации при смяна на период/изглед
+   ============================================================ */
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(20px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes slideInLeft {
+  from { opacity: 0; transform: translateX(-20px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+main#app.anim-slide-in-right { animation: slideInRight .22s ease-out; }
+main#app.anim-slide-in-left  { animation: slideInLeft .22s ease-out; }
+main#app.anim-fade           { animation: fadeIn .18s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  main#app.anim-slide-in-right,
+  main#app.anim-slide-in-left,
+  main#app.anim-fade {
+    animation: none;
+  }
+}
 
 .week-nav, .month-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .week-nav button, .month-nav button {
@@ -489,9 +510,6 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
 }
 .undo-toast-btn:active { opacity: 0.85; }
 
-/* ============================================================
-   V29: Принтиране на Z отчет (@media print)
-   ============================================================ */
 @media print {
   .app-header,
   .bottom-nav,
@@ -508,7 +526,7 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
     display: none !important;
   }
   html, body { background: #fff !important; color: #000 !important; }
-  body { padding-bottom: 0 !important; padding-top: 0 !important; font-size: 12px; }
+  body { padding-bottom: 0 !important; padding-top: 0 !important; font-size: 12px; overflow: visible !important; }
   main { max-width: 100% !important; padding: 0 !important; margin: 0 !important; }
   .report-table {
     border: 1px solid #999 !important;
@@ -544,9 +562,6 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
   .report-table, .chart-wrap { page-break-inside: avoid; }
 }
 
-/* ============================================================
-   V30: Плаващ бутон „Днес"
-   ============================================================ */
 .fab-today {
   position: fixed;
   right: 16px;
