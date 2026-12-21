@@ -150,6 +150,7 @@ let modalState = { open: false, date: null, type: 'expense', editId: null, pendi
 let textExportState = { open: false, text: '', title: '' };
 let lastDeleted = null;
 let toastTimer = null;
+let pendingAnim = null; /* V32: анимация при следващ render() */
 
 function migrateState(s) {
   s.bills = s.bills || [];
@@ -843,6 +844,13 @@ function render() {
   document.querySelectorAll('.bottom-nav button').forEach(b => {
     b.classList.toggle('active', b.dataset.view === currentView);
   });
+  /* V32: анимация при смяна на период/изглед */
+  if (pendingAnim) {
+    app.classList.remove('anim-slide-in-left', 'anim-slide-in-right', 'anim-fade');
+    void app.offsetWidth; /* force reflow → рестартира анимацията */
+    app.classList.add('anim-' + pendingAnim);
+    pendingAnim = null;
+  }
   updateFabToday();
 }
 
@@ -1633,13 +1641,13 @@ document.addEventListener('click', e => {
   if (e.target.id === 'theme-toggle' || e.target.closest('#theme-toggle')) { toggleTheme(); return; }
 
   const nav = e.target.closest('.bottom-nav button');
-  if (nav) { currentView = nav.dataset.view; render(); return; }
+  if (nav) { currentView = nav.dataset.view; pendingAnim = 'fade'; render(); return; }
 
   const rt = e.target.closest('[data-report-type]');
-  if (rt) { currentReportType = rt.dataset.reportType; render(); return; }
+  if (rt) { currentReportType = rt.dataset.reportType; pendingAnim = 'fade'; render(); return; }
 
   const lt = e.target.closest('[data-log-type]');
-  if (lt) { currentLogType = lt.dataset.logType; render(); return; }
+  if (lt) { currentLogType = lt.dataset.logType; pendingAnim = 'fade'; render(); return; }
 
   const mt = e.target.closest('[data-modal-type]');
   if (mt) {
@@ -1656,14 +1664,15 @@ document.addEventListener('click', e => {
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
-  if (action === 'prev-week') { currentWeekStart = addDays(currentWeekStart, -7); render(); }
-  else if (action === 'next-week') { currentWeekStart = addDays(currentWeekStart, 7); render(); }
-  else if (action === 'prev-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1); render(); }
-  else if (action === 'next-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1); render(); }
+  if (action === 'prev-week') { currentWeekStart = addDays(currentWeekStart, -7); pendingAnim = 'slide-in-left'; render(); }
+  else if (action === 'next-week') { currentWeekStart = addDays(currentWeekStart, 7); pendingAnim = 'slide-in-right'; render(); }
+  else if (action === 'prev-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1); pendingAnim = 'slide-in-left'; render(); }
+  else if (action === 'next-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1); pendingAnim = 'slide-in-right'; render(); }
   else if (action === 'go-today') {
     currentWeekStart = mondayOf(new Date());
     const now = new Date();
     currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    pendingAnim = 'fade';
     render();
   }
   else if (action === 'open-day') { openDay(btn.dataset.date); }
@@ -1671,6 +1680,7 @@ document.addEventListener('click', e => {
     const [y, m] = btn.dataset.key.split('-').map(Number);
     currentMonthStart = new Date(y, m - 1, 1);
     currentReportType = 'month';
+    pendingAnim = 'fade';
     render();
   }
   else if (action === 'close-modal') { closeModal(); }
@@ -1704,18 +1714,21 @@ document.addEventListener('click', e => {
   }
   else if (action === 'clear-log-search') {
     currentLogSearch = '';
+    pendingAnim = 'fade';
     render();
     const inp = document.getElementById('log-search');
     if (inp) inp.focus();
   }
   else if (action === 'toggle-log-date-filter') {
     logDateFilterOpen = !logDateFilterOpen;
+    pendingAnim = 'fade';
     render();
   }
   else if (action === 'clear-log-date-filter') {
     currentLogDateFrom = '';
     currentLogDateTo = '';
     logDateFilterOpen = false;
+    pendingAnim = 'fade';
     render();
   }
   else if (action === 'add-bill') {
@@ -1823,6 +1836,7 @@ document.addEventListener('change', e => {
     if (currentLogDateFrom && currentLogDateTo && currentLogDateFrom > currentLogDateTo) {
       [currentLogDateFrom, currentLogDateTo] = [currentLogDateTo, currentLogDateFrom];
     }
+    pendingAnim = 'fade';
     render();
     return;
   }
@@ -1831,6 +1845,7 @@ document.addEventListener('change', e => {
     if (currentLogDateFrom && currentLogDateTo && currentLogDateFrom > currentLogDateTo) {
       [currentLogDateFrom, currentLogDateTo] = [currentLogDateTo, currentLogDateFrom];
     }
+    pendingAnim = 'fade';
     render();
     return;
   }
@@ -1953,21 +1968,26 @@ document.addEventListener('touchend', e => {
 function swipeNext() {
   if (currentView === 'week') {
     currentWeekStart = addDays(currentWeekStart, 7);
+    pendingAnim = 'slide-in-right';
     render();
   } else if (currentView === 'bills') {
     currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1);
+    pendingAnim = 'slide-in-right';
     render();
   } else if (currentView === 'report') {
     if (currentReportType === 'week') {
       currentWeekStart = addDays(currentWeekStart, 7);
+      pendingAnim = 'slide-in-right';
       render();
     } else if (currentReportType === 'month') {
       currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1);
+      pendingAnim = 'slide-in-right';
       render();
     }
   } else if (currentView === 'log') {
     if (!currentLogSearch.trim() && !currentLogDateFrom && !currentLogDateTo) {
       currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1);
+      pendingAnim = 'slide-in-right';
       render();
     }
   }
@@ -1976,21 +1996,26 @@ function swipeNext() {
 function swipePrev() {
   if (currentView === 'week') {
     currentWeekStart = addDays(currentWeekStart, -7);
+    pendingAnim = 'slide-in-left';
     render();
   } else if (currentView === 'bills') {
     currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1);
+    pendingAnim = 'slide-in-left';
     render();
   } else if (currentView === 'report') {
     if (currentReportType === 'week') {
       currentWeekStart = addDays(currentWeekStart, -7);
+      pendingAnim = 'slide-in-left';
       render();
     } else if (currentReportType === 'month') {
       currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1);
+      pendingAnim = 'slide-in-left';
       render();
     }
   } else if (currentView === 'log') {
     if (!currentLogSearch.trim() && !currentLogDateFrom && !currentLogDateTo) {
       currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1);
+      pendingAnim = 'slide-in-left';
       render();
     }
   }
