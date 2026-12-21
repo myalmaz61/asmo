@@ -1,5 +1,6 @@
 const STORAGE_KEY = 'moqt-otchet-v1';
 const THEME_KEY = 'moqt-otchet-theme';
+const HAPTICS_KEY = 'moqt-otchet-haptics';
 const MONTHS = ['януари','февруари','март','април','май','юни','юли','август','септември','октомври','ноември','декември'];
 const DAYS_FULL = ['неделя','понеделник','вторник','сряда','четвъртък','петък','събота'];
 const DAYS_SHORT = ['нд','пн','вт','ср','чт','пт','сб'];
@@ -135,6 +136,36 @@ function initTheme() {
   }
 }
 
+/* --- V33: Haptic feedback --- */
+function getHapticsEnabled() {
+  const v = localStorage.getItem(HAPTICS_KEY);
+  if (v === '1') return true;
+  if (v === '0') return false;
+  return true;
+}
+function haptic(pattern) {
+  if (!getHapticsEnabled()) return;
+  if (typeof navigator.vibrate !== 'function') return;
+  try { navigator.vibrate(pattern); } catch(e) {}
+}
+function applyHapticsUi() {
+  const btn = document.getElementById('haptics-toggle');
+  if (!btn) return;
+  const on = getHapticsEnabled();
+  btn.textContent = on ? '📳' : '🔕';
+  btn.title = on ? 'Вибрация: Вкл' : 'Вибрация: Изкл';
+  btn.setAttribute('aria-label', on ? 'Изключи вибрацията' : 'Включи вибрацията');
+}
+function toggleHaptics() {
+  const cur = getHapticsEnabled();
+  localStorage.setItem(HAPTICS_KEY, cur ? '0' : '1');
+  applyHapticsUi();
+  haptic(15);
+}
+function initHaptics() {
+  applyHapticsUi();
+}
+
 /* --- State --- */
 let state = loadState();
 let currentView = 'week';
@@ -150,7 +181,7 @@ let modalState = { open: false, date: null, type: 'expense', editId: null, pendi
 let textExportState = { open: false, text: '', title: '' };
 let lastDeleted = null;
 let toastTimer = null;
-let pendingAnim = null; /* V32: анимация при следващ render() */
+let pendingAnim = null;
 
 function migrateState(s) {
   s.bills = s.bills || [];
@@ -643,6 +674,7 @@ async function tryCopyText() {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       await navigator.clipboard.writeText(textExportState.text);
       setStatus('✅ Копирано в клипборда!', true);
+      haptic(15);
       return;
     }
     throw new Error('no clipboard api');
@@ -653,7 +685,7 @@ async function tryCopyText() {
     try { ta.select(); } catch(_) {}
     try {
       const ok = document.execCommand('copy');
-      if (ok) setStatus('✅ Копирано в клипборда!', true);
+      if (ok) { setStatus('✅ Копирано в клипборда!', true); haptic(15); }
       else setStatus('Маркирай текста и го копирай ръчно.', false);
     } catch(e2) {
       setStatus('Маркирай текста и го копирай ръчно.', false);
@@ -844,10 +876,9 @@ function render() {
   document.querySelectorAll('.bottom-nav button').forEach(b => {
     b.classList.toggle('active', b.dataset.view === currentView);
   });
-  /* V32: анимация при смяна на период/изглед */
   if (pendingAnim) {
     app.classList.remove('anim-slide-in-left', 'anim-slide-in-right', 'anim-fade');
-    void app.offsetWidth; /* force reflow → рестартира анимацията */
+    void app.offsetWidth;
     app.classList.add('anim-' + pendingAnim);
     pendingAnim = null;
   }
@@ -1539,6 +1570,7 @@ function renderModal() {
 
 /* --- Export / Import --- */
 function exportJson() {
+  haptic(20);
   const data = JSON.stringify(state, null, 2);
   const blob = new Blob([data], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -1550,6 +1582,7 @@ function exportJson() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function exportCsv(delimiter = ',', translit = false) {
+  haptic(20);
   const rows = [];
   rows.push(['date','type','type_bg','category','amount','note'].join(delimiter));
   const typeBg = translit
@@ -1593,7 +1626,9 @@ function importJson(file) {
       if (!confirm('Това ще замени всички текущи данни. Продължи?')) return;
       migrateState(data);
       state = data;
-      saveState(); render();
+      saveState();
+      haptic(20);
+      render();
       alert('Готово! Данните са импортирани.');
     } catch (err) {
       alert('Грешка при четене на файла: ' + err.message);
@@ -1627,6 +1662,7 @@ function performUndo() {
   else if (kind === 'bill') state.bills.push(item);
   else if (kind === 'template') state.templates.push(item);
   saveState();
+  haptic(25);
   const toast = document.getElementById('undo-toast');
   if (toast) {
     toast.innerHTML = '<span class="undo-toast-text">✅ Върнато</span>';
@@ -1639,15 +1675,16 @@ function performUndo() {
 /* --- Event delegation --- */
 document.addEventListener('click', e => {
   if (e.target.id === 'theme-toggle' || e.target.closest('#theme-toggle')) { toggleTheme(); return; }
+  if (e.target.id === 'haptics-toggle' || e.target.closest('#haptics-toggle')) { toggleHaptics(); return; }
 
   const nav = e.target.closest('.bottom-nav button');
-  if (nav) { currentView = nav.dataset.view; pendingAnim = 'fade'; render(); return; }
+  if (nav) { haptic(10); currentView = nav.dataset.view; pendingAnim = 'fade'; render(); return; }
 
   const rt = e.target.closest('[data-report-type]');
-  if (rt) { currentReportType = rt.dataset.reportType; pendingAnim = 'fade'; render(); return; }
+  if (rt) { haptic(10); currentReportType = rt.dataset.reportType; pendingAnim = 'fade'; render(); return; }
 
   const lt = e.target.closest('[data-log-type]');
-  if (lt) { currentLogType = lt.dataset.logType; pendingAnim = 'fade'; render(); return; }
+  if (lt) { haptic(10); currentLogType = lt.dataset.logType; pendingAnim = 'fade'; render(); return; }
 
   const mt = e.target.closest('[data-modal-type]');
   if (mt) {
@@ -1664,11 +1701,12 @@ document.addEventListener('click', e => {
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
-  if (action === 'prev-week') { currentWeekStart = addDays(currentWeekStart, -7); pendingAnim = 'slide-in-left'; render(); }
-  else if (action === 'next-week') { currentWeekStart = addDays(currentWeekStart, 7); pendingAnim = 'slide-in-right'; render(); }
-  else if (action === 'prev-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1); pendingAnim = 'slide-in-left'; render(); }
-  else if (action === 'next-month') { currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1); pendingAnim = 'slide-in-right'; render(); }
+  if (action === 'prev-week') { haptic(10); currentWeekStart = addDays(currentWeekStart, -7); pendingAnim = 'slide-in-left'; render(); }
+  else if (action === 'next-week') { haptic(10); currentWeekStart = addDays(currentWeekStart, 7); pendingAnim = 'slide-in-right'; render(); }
+  else if (action === 'prev-month') { haptic(10); currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() - 1, 1); pendingAnim = 'slide-in-left'; render(); }
+  else if (action === 'next-month') { haptic(10); currentMonthStart = new Date(currentMonthStart.getFullYear(), currentMonthStart.getMonth() + 1, 1); pendingAnim = 'slide-in-right'; render(); }
   else if (action === 'go-today') {
+    haptic(10);
     currentWeekStart = mondayOf(new Date());
     const now = new Date();
     currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -1677,6 +1715,7 @@ document.addEventListener('click', e => {
   }
   else if (action === 'open-day') { openDay(btn.dataset.date); }
   else if (action === 'open-month') {
+    haptic(10);
     const [y, m] = btn.dataset.key.split('-').map(Number);
     currentMonthStart = new Date(y, m - 1, 1);
     currentReportType = 'month';
@@ -1733,7 +1772,9 @@ document.addEventListener('click', e => {
   }
   else if (action === 'add-bill') {
     state.bills.push({ id: uid(), name: 'Нова сметка', forecast: 0, actuals: {}, note: '' });
-    saveState(); render();
+    saveState();
+    haptic(15);
+    render();
   }
   else if (action === 'delete-bill') {
     const id = btn.dataset.id;
@@ -1741,6 +1782,7 @@ document.addEventListener('click', e => {
     if (!bill) return;
     state.bills = state.bills.filter(b => b.id !== id);
     saveState();
+    haptic([15, 50, 15]);
     showUndoToast('bill', bill, `🗑️ Изтрита сметка: ${bill.name || 'Без име'}`);
     render();
   }
@@ -1753,6 +1795,7 @@ document.addEventListener('click', e => {
     const msg = `🗑️ Изтрито: ${cat} · ${sign}${fmtGBP(tx.amount)}`;
     state.transactions = state.transactions.filter(t => t.id !== id);
     saveState();
+    haptic([15, 50, 15]);
     showUndoToast('tx', tx, msg);
     if (modalState.open) renderModal();
     render();
@@ -1765,6 +1808,7 @@ document.addEventListener('click', e => {
     if (b && b.actuals && b.actuals[key] != null) {
       b.forecast = Number(b.actuals[key]);
       saveState(); render();
+      haptic(15);
       alert(`Прогнозата за „${b.name}" е обновена на ${fmtGBP(b.forecast)}.`);
     }
   }
@@ -1780,7 +1824,7 @@ document.addEventListener('click', e => {
       '📋 Таблица за копиране'
     );
   }
-  else if (action === 'print-report') { window.print(); }
+  else if (action === 'print-report') { haptic(10); window.print(); }
   else if (action === 'close-text-export') { closeTextExport(); }
   else if (action === 'try-copy') { tryCopyText(); }
   else if (action === 'export-json') { exportJson(); }
@@ -1795,6 +1839,7 @@ document.addEventListener('click', e => {
     if (!tpl) return;
     state.templates = state.templates.filter(t => t.id !== id);
     saveState();
+    haptic([15, 50, 15]);
     showUndoToast('template', tpl, `🗑️ Изтрит шаблон: ${tpl.name}`);
     const section = document.getElementById('templates-section');
     if (section) section.outerHTML = renderTemplatesSection();
@@ -1903,6 +1948,7 @@ document.addEventListener('submit', e => {
     if (category) updateRecentCategory(tx.type, category);
     saveState();
     modalState.editId = null;
+    haptic(15);
     if (newDate !== oldDate) {
       closeModal();
     } else {
@@ -1922,6 +1968,7 @@ document.addEventListener('submit', e => {
   });
   if (category) updateRecentCategory(modalState.type, category);
   saveState();
+  haptic(15);
   e.target.querySelector('[name="amount"]').value = '';
   e.target.querySelector('[name="category"]').value = '';
   e.target.querySelector('[name="note"]').value = '';
@@ -1966,6 +2013,7 @@ document.addEventListener('touchend', e => {
 }, { passive: true });
 
 function swipeNext() {
+  haptic(10);
   if (currentView === 'week') {
     currentWeekStart = addDays(currentWeekStart, 7);
     pendingAnim = 'slide-in-right';
@@ -1994,6 +2042,7 @@ function swipeNext() {
 }
 
 function swipePrev() {
+  haptic(10);
   if (currentView === 'week') {
     currentWeekStart = addDays(currentWeekStart, -7);
     pendingAnim = 'slide-in-left';
@@ -2023,6 +2072,7 @@ function swipePrev() {
 
 /* --- Init --- */
 initTheme();
+initHaptics();
 render();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('service-worker.js').catch(() => {}));
