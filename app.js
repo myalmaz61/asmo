@@ -57,6 +57,15 @@ function csvEscape(s) {
   return str;
 }
 
+/* --- V27: съвпадение на сума с текстова заявка --- */
+function amountMatchesQuery(amount, rawQuery) {
+  if (typeof amount !== 'number' || !isFinite(amount)) return false;
+  if (!rawQuery) return false;
+  const norm = String(rawQuery).replace(/[\s£]/g, '').replace(/,/g, '.');
+  if (!/^\d+(\.\d*)?$/.test(norm)) return false;
+  return amount.toFixed(2).includes(norm);
+}
+
 /* --- Theme --- */
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY);
@@ -1038,7 +1047,7 @@ function renderArchiveView() {
 function renderLogSearchBar() {
   const q = currentLogSearch;
   return `<div style="display:flex;gap:6px;margin:8px 0 4px;align-items:center">
-    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория или бележка…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
+    <input type="text" id="log-search" value="${escapeHtml(q)}" placeholder="🔍 Търси по категория, бележка или сума…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:10px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-size:14px;min-width:0">
     ${q ? `<button type="button" class="btn-icon" data-action="clear-log-search" title="Изчисти търсенето" aria-label="Изчисти търсенето">✕</button>` : ''}
   </div>`;
 }
@@ -1079,6 +1088,7 @@ function renderLogView() {
   if (currentLogType !== 'all' && currentLogType !== 'income' && currentLogType !== 'expense') currentLogType = 'all';
   const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
   const q = currentLogSearch.trim().toLowerCase();
+  const rawQuery = currentLogSearch.trim();
   const isGlobalSearch = q.length > 0;
   const hasDateFilter = !!(currentLogDateFrom || currentLogDateTo);
   const isGlobal = isGlobalSearch || hasDateFilter;
@@ -1105,7 +1115,8 @@ function renderLogView() {
   const filtered = isGlobalSearch
     ? typeFiltered.filter(t =>
         (t.category || '').toLowerCase().includes(q) ||
-        (t.note || '').toLowerCase().includes(q))
+        (t.note || '').toLowerCase().includes(q) ||
+        amountMatchesQuery(t.amount, rawQuery))
     : typeFiltered;
 
   let html = '';
