@@ -911,8 +911,9 @@ function renderReportView() {
         <button data-action="next-week">▶</button>
         ${todayBtnHtml(isThisWeek())}
       </div>
-      <div style="text-align:right;margin-bottom:8px">
+      <div style="text-align:right;margin-bottom:8px;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">
         <button class="btn-small" data-action="copy-week-text">📋 Копирай текст</button>
+        <button class="btn-small" data-action="print-report">🖨️ Принтирай</button>
       </div>
       <table class="report-table">
         <thead><tr><th>Ден</th><th class="r">Прих.</th><th class="r">Разх.</th><th class="r">Рез.</th></tr></thead>
@@ -959,6 +960,7 @@ function renderReportView() {
       <div style="margin-bottom:8px;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">
         <button class="btn-small" data-action="copy-month-text">📋 Копирай текст</button>
         <button class="btn-small" data-action="copy-month-table">📋 Копирай таблица</button>
+        <button class="btn-small" data-action="print-report">🖨️ Принтирай</button>
       </div>
       <h3>Обобщение</h3>
       <div class="summary-grid">
@@ -1704,6 +1706,7 @@ document.addEventListener('click', e => {
       '📋 Таблица за копиране'
     );
   }
+  else if (action === 'print-report') { window.print(); }
   else if (action === 'close-text-export') { closeTextExport(); }
   else if (action === 'try-copy') { tryCopyText(); }
   else if (action === 'export-json') { exportJson(); }
