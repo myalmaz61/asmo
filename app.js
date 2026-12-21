@@ -45,7 +45,7 @@ function uid() { return Date.now().toString(36) + Math.random().toString(36).sli
 function csvEscape(s) {
   if (s == null) return '';
   const str = String(s);
-  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
+  if (str.includes(',') || str.includes(';') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return '"' + str.replace(/"/g, '""') + '"';
   }
   return str;
@@ -940,7 +940,8 @@ function renderReportView() {
     ${body}
     <div class="backup-bar">
       <button class="btn-small" data-action="export-json">💾 JSON</button>
-      <button class="btn-small" data-action="export-csv">📄 CSV</button>
+      <button class="btn-small" data-action="export-csv-bg">📄 CSV (BG)</button>
+      <button class="btn-small" data-action="export-csv-en">📄 CSV (EN)</button>
       <button class="btn-small" data-action="import-json">📥 Импорт</button>
     </div>
     <input type="file" id="import-file" accept="application/json" style="display:none">`;
@@ -1366,9 +1367,9 @@ function exportJson() {
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function exportCsv() {
+function exportCsv(delimiter = ',') {
   const rows = [];
-  rows.push(['date','type','type_bg','category','amount','note'].join(','));
+  rows.push(['date','type','type_bg','category','amount','note'].join(delimiter));
   const typeBg = { income: 'Приход', expense: 'Разход' };
   const sorted = [...state.transactions].sort((a,b) => a.date.localeCompare(b.date));
   sorted.forEach(t => {
@@ -1379,7 +1380,7 @@ function exportCsv() {
       csvEscape(t.category || ''),
       Number(t.amount).toFixed(2),
       csvEscape(t.note || '')
-    ].join(','));
+    ].join(delimiter));
   });
   const csv = rows.join('\r\n');
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
@@ -1387,7 +1388,8 @@ function exportCsv() {
   const a = document.createElement('a');
   const today = ymd(new Date());
   a.href = url;
-  a.download = `moqt-otchet-${today}.csv`;
+  const suffix = delimiter === ';' ? 'bg' : 'en';
+  a.download = `moqt-otchet-${today}-${suffix}.csv`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -1571,7 +1573,8 @@ document.addEventListener('click', e => {
   else if (action === 'close-text-export') { closeTextExport(); }
   else if (action === 'try-copy') { tryCopyText(); }
   else if (action === 'export-json') { exportJson(); }
-  else if (action === 'export-csv') { exportCsv(); }
+  else if (action === 'export-csv-bg') { exportCsv(';'); }
+  else if (action === 'export-csv-en') { exportCsv(','); }
   else if (action === 'import-json') { document.getElementById('import-file').click(); }
   else if (action === 'apply-template') { applyTemplate(btn.dataset.id); }
   else if (action === 'delete-template') {
