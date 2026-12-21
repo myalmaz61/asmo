@@ -66,6 +66,16 @@ function amountMatchesQuery(amount, rawQuery) {
   return amount.toFixed(2).includes(norm);
 }
 
+/* --- V28: транслитерация BG → Latin (официална българска система) --- */
+function transliterate(str) {
+  if (str == null) return '';
+  const map = {
+    'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sht','ъ':'a','ь':'y','ю':'yu','я':'ya',
+    'А':'A','Б':'B','В':'V','Г':'G','Д':'D','Е':'E','Ж':'Zh','З':'Z','И':'I','Й':'Y','К':'K','Л':'L','М':'M','Н':'N','О':'O','П':'P','Р':'R','С':'S','Т':'T','У':'U','Ф':'F','Х':'H','Ц':'Ts','Ч':'Ch','Ш':'Sh','Щ':'Sht','Ъ':'A','Ь':'Y','Ю':'Yu','Я':'Ya'
+  };
+  return String(str).replace(/[\u0400-\u04FF]/g, ch => map[ch] || ch);
+}
+
 /* --- Theme --- */
 function initTheme() {
   const saved = localStorage.getItem(THEME_KEY);
@@ -987,6 +997,7 @@ function renderReportView() {
       <button class="btn-small" data-action="export-json">💾 JSON</button>
       <button class="btn-small" data-action="export-csv-bg">📄 CSV (BG)</button>
       <button class="btn-small" data-action="export-csv-en">📄 CSV (EN)</button>
+      <button class="btn-small" data-action="export-csv-lat">📄 CSV (LAT)</button>
       <button class="btn-small" data-action="import-json">📥 Импорт</button>
     </div>
     <input type="file" id="import-file" accept="application/json" style="display:none">`;
@@ -1467,19 +1478,23 @@ function exportJson() {
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function exportCsv(delimiter = ',') {
+function exportCsv(delimiter = ',', translit = false) {
   const rows = [];
   rows.push(['date','type','type_bg','category','amount','note'].join(delimiter));
-  const typeBg = { income: 'Приход', expense: 'Разход' };
+  const typeBg = translit
+    ? { income: 'Prihod', expense: 'Razhod' }
+    : { income: 'Приход', expense: 'Разход' };
   const sorted = [...state.transactions].sort((a,b) => a.date.localeCompare(b.date));
   sorted.forEach(t => {
+    const cat = translit ? transliterate(t.category || '') : (t.category || '');
+    const note = translit ? transliterate(t.note || '') : (t.note || '');
     rows.push([
       t.date,
       t.type,
       typeBg[t.type] || t.type,
-      csvEscape(t.category || ''),
+      csvEscape(cat),
       Number(t.amount).toFixed(2),
-      csvEscape(t.note || '')
+      csvEscape(note)
     ].join(delimiter));
   });
   const csv = rows.join('\r\n');
@@ -1488,7 +1503,10 @@ function exportCsv(delimiter = ',') {
   const a = document.createElement('a');
   const today = ymd(new Date());
   a.href = url;
-  const suffix = delimiter === ';' ? 'bg' : 'en';
+  let suffix;
+  if (translit) suffix = 'lat';
+  else if (delimiter === ';') suffix = 'bg';
+  else suffix = 'en';
   a.download = `moqt-otchet-${today}-${suffix}.csv`;
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -1691,6 +1709,7 @@ document.addEventListener('click', e => {
   else if (action === 'export-json') { exportJson(); }
   else if (action === 'export-csv-bg') { exportCsv(';'); }
   else if (action === 'export-csv-en') { exportCsv(','); }
+  else if (action === 'export-csv-lat') { exportCsv(';', true); }
   else if (action === 'import-json') { document.getElementById('import-file').click(); }
   else if (action === 'apply-template') { applyTemplate(btn.dataset.id); }
   else if (action === 'delete-template') {
