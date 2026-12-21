@@ -453,3 +453,124 @@ main { padding: 14px; max-width: 600px; margin: 0 auto; }
 .undo-toast-btn:active {
   opacity: 0.85;
 }
+
+/* ============================================================
+   V29: Принтиране на Z отчет (@media print)
+   ============================================================ */
+@media print {
+  /* Скрий всичко, което не е част от отчета */
+  .app-header,
+  .bottom-nav,
+  .undo-toast,
+  .modal,
+  .report-tabs,
+  .backup-bar,
+  .week-nav,
+  .month-nav,
+  .btn-small,
+  .btn-primary,
+  .btn-icon {
+    display: none !important;
+  }
+
+  /* Бял фон, черен текст */
+  html, body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body {
+    padding-bottom: 0 !important;
+    padding-top: 0 !important;
+    font-size: 12px;
+  }
+
+  main {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* Таблици — чисто, с видими линии */
+  .report-table {
+    border: 1px solid #999 !important;
+    background: #fff !important;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+  }
+  .report-table th,
+  .report-table td {
+    color: #000 !important;
+    background: transparent !important;
+    padding: 4px 6px !important;
+  }
+  .report-table thead th {
+    background: #eee !important;
+    color: #000 !important;
+  }
+  .report-table tfoot th {
+    background: #eee !important;
+    color: #000 !important;
+  }
+
+  /* Карти — без сенки, с рамка */
+  .sum-card,
+  .chart-wrap,
+  .bill-card {
+    background: #fff !important;
+    border: 1px solid #999 !important;
+    box-shadow: none !important;
+    page-break-inside: avoid;
+  }
+  .sum-card .value,
+  .sum-card .label {
+    color: #000 !important;
+  }
+
+  /* Графики — мащабирай */
+  .chart-svg {
+    width: 100% !important;
+    height: auto !important;
+  }
+  .chart-legend {
+    color: #000 !important;
+  }
+
+  /* Заглавия */
+  h2, h3 {
+    color: #000 !important;
+    page-break-after: avoid;
+  }
+
+  /* Бележки */
+  .report-note,
+  .avg-daily {
+    color: #333 !important;
+  }
+
+  /* Скрий input полетата за бюджет */
+  .budget-section input {
+    border: none !important;
+    background: transparent !important;
+    color: #000 !important;
+    padding: 0 !important;
+    width: auto !important;
+    text-align: right;
+  }
+
+  /* Топ 5 категории — линии */
+  .top-cat-bar {
+    background: #ddd !important;
+    border: 1px solid #999 !important;
+  }
+  .top-cat-fill {
+    background: #666 !important;
+  }
+
+  a { text-decoration: none; color: #000 !important; }
+
+  /* По-добра разбивка на страници */
+  .report-table,
+  .chart-wrap {
+    page-break-inside: avoid;
+  }
+}
