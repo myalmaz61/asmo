@@ -1,8 +1,9 @@
-const CACHE_NAME = 'moqt-otchet-v37';
+const CACHE_NAME = 'moqt-otchet-v38';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
+  './app-charts.js',
   './app.js',
   './manifest.json',
   './icon.svg'
