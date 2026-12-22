@@ -82,7 +82,6 @@ button:focus-visible,
 .app-header h1 { margin: 0; font-size: 19px; font-weight: 700; }
 .brand { font-size: 12px; color: var(--muted); letter-spacing: .5px; flex: 1; }
 
-/* V35: по-големи touch targets */
 .theme-toggle,
 .haptics-toggle {
   background: none; border: 1px solid var(--border); border-radius: 8px;
@@ -133,8 +132,11 @@ main#app.anim-fade           { animation: fadeIn .18s ease-out; }
 .sum-card .value.out { color: var(--expense); }
 .sum-card .value.pur { color: var(--purchases); }
 .sum-card .value.bills { color: var(--bills); }
-.sum-card .value.net { color: var(--result); }
+/* V37: Резултат — sign-базиран цвят (беше лилав) */
+.sum-card .value.net { color: var(--muted); }
+.sum-card .value.net.pos { color: var(--income); }
 .sum-card .value.net.neg { color: var(--expense); }
+.sum-card .value.net.zero { color: var(--muted); }
 .sum-card.wide { grid-column: 1 / -1; }
 
 .avg-daily {
@@ -187,7 +189,6 @@ main#app.anim-fade           { animation: fadeIn .18s ease-out; }
 .badge-info { color: var(--muted); font-size: 11px; }
 .bill-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 
-/* V35: btn-small — 44px min height */
 .btn-small {
   padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--card); color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
@@ -205,7 +206,6 @@ main#app.anim-fade           { animation: fadeIn .18s ease-out; }
 }
 .btn-primary:active { opacity: .9; }
 
-/* V35: btn-icon — 40px min */
 .btn-icon {
   background: none; border: none; padding: 6px;
   min-width: 40px; min-height: 40px;
@@ -527,7 +527,6 @@ main#app.anim-fade           { animation: fadeIn .18s ease-out; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* V35: undo toast btn — 40px min */
 .undo-toast-btn {
   background: var(--primary, #2563eb);
   color: #fff;
@@ -545,9 +544,6 @@ main#app.anim-fade           { animation: fadeIn .18s ease-out; }
 }
 .undo-toast-btn:active { opacity: 0.85; }
 
-/* ============================================================
-   V34: PWA install banner
-   ============================================================ */
 .install-banner {
   position: fixed;
   left: 8px;
@@ -573,7 +569,6 @@ main#app.anim-fade           { animation: fadeIn .18s ease-out; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* V35: install banner btn — 44px min */
 .install-banner-btn {
   background: var(--primary);
   color: #fff;
@@ -660,7 +655,6 @@ body.install-banner-visible .fab-today { display: none; }
   .report-table, .chart-wrap { page-break-inside: avoid; }
 }
 
-/* V35: FAB — 48px min height */
 .fab-today {
   position: fixed;
   right: 16px;
