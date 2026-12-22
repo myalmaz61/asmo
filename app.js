@@ -887,7 +887,8 @@ function renderWeeklyChart(s) {
   const items = [
     { label: 'Прих.', value: s.income, color: 'var(--income)' },
     { label: 'Разх.', value: s.expense, color: 'var(--expense)' },
-    { label: 'Рез.', value: s.net, color: s.net < 0 ? 'var(--expense)' : 'var(--result)' }
+    /* V37: зелен за положителен резултат (беше лилав) */
+    { label: 'Рез.', value: s.net, color: s.net < 0 ? 'var(--expense)' : 'var(--income)' }
   ];
   const hasData = items.some(it => Math.abs(it.value) > 0.005);
   if (!hasData) {
@@ -960,21 +961,22 @@ function renderWeekView() {
   const start = currentWeekStart, end = addDays(start, 6);
   const s = weekSummary(start);
   const prevS = weekSummary(addDays(start, -7));
+  /* V37: sign-базиран клас за резултата */
+  const netClass = s.net > 0.005 ? 'pos' : (s.net < -0.005 ? 'neg' : 'zero');
   let daysHtml = '';
   for (let i = 0; i < 7; i++) {
     const d = addDays(start, i), ds = ymd(d), sum = daySummary(ds);
     const isMonday = d.getDay() === 1, isToday = ds === ymd(new Date());
     const hasAny = sum.income > 0.005 || sum.expense > 0.005;
-    /* V36: брой транзакции за деня */
     const txCount = txForDate(ds).length;
     const txCountLabel = txCount > 0 ? ` · ${txCount} ${txCount === 1 ? 'запис' : 'записа'}` : '';
     let totalsHtml = '';
     if (sum.income > 0.005) totalsHtml += `<span class="t-in">+${fmtGBP(sum.income)}</span>`;
     if (sum.expense > 0.005) totalsHtml += `<span class="t-out">−${fmtGBP(sum.expense)}</span>`;
     if (hasAny) {
-      const netClass = sum.net > 0.005 ? 'pos' : (sum.net < -0.005 ? 'neg' : 'zero');
+      const dayNetClass = sum.net > 0.005 ? 'pos' : (sum.net < -0.005 ? 'neg' : 'zero');
       const netStr = `= ${sum.net > 0.005 ? '+' : ''}${fmtGBP(sum.net)}`;
-      totalsHtml += `<span class="t-net ${netClass}">${netStr}</span>`;
+      totalsHtml += `<span class="t-net ${dayNetClass}">${netStr}</span>`;
     } else if (sum.rawExpense > 0.005) {
       totalsHtml += `<span class="t-raw-note">въведени: ${fmtGBP(sum.rawExpense)} → разпределени по вт–нд</span>`;
     } else {
@@ -999,7 +1001,7 @@ function renderWeekView() {
     <div class="summary-grid">
       ${sumCardHtml('Приходи', fmtGBP(s.income), 'in', deltaHtml(s.income, prevS.income, false))}
       ${sumCardHtml('Разходи', fmtGBP(s.expense), 'out', deltaHtml(s.expense, prevS.expense, true))}
-      ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + (s.net<0?'neg':''), deltaHtml(s.net, prevS.net, false))}
+      ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + netClass, deltaHtml(s.net, prevS.net, false))}
     </div>
     <div class="days-list">${daysHtml}</div>`;
 }
@@ -1104,6 +1106,7 @@ function renderReportView() {
   } else if (isMonth) {
     const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth(), s = monthSummary(y, m);
     const workDays = daysInMonth(y, m) - countMondays(y, m);
+    const netClass = s.net > 0.005 ? 'pos' : (s.net < -0.005 ? 'neg' : 'zero');
     let pm = m - 1, py = y;
     if (pm < 0) { pm = 11; py--; }
     const prevS = monthSummary(py, pm);
@@ -1140,7 +1143,7 @@ function renderReportView() {
       <div class="summary-grid">
         ${sumCardHtml('Приходи', fmtGBP(s.income), 'in', deltaHtml(s.income, prevS.income, false))}
         ${sumCardHtml('Разходи', fmtGBP(s.expense), 'out', deltaHtml(s.expense, prevS.expense, true))}
-        ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + (s.net<0?'neg':''), deltaHtml(s.net, prevS.net, false))}
+        ${sumCardHtml('Резултат', fmtGBP(s.net), 'net ' + netClass, deltaHtml(s.net, prevS.net, false))}
       </div>
       <div class="avg-daily">Средно на ден (без пн): <strong>${fmtGBP(avgDaily)}</strong></div>
       ${forecast ? `<div class="avg-daily">Прогноза до края на месеца: <strong>${fmtGBP(forecast.forecast)}</strong></div>` : ''}
