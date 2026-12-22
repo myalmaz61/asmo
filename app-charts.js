@@ -1,15 +1,13 @@
 /* ============================================================
-   app-charts.js — V38 (извадено от app.js при split)
+   app-charts.js — V39
    
    Съдържа:
    - Топ 5 категории (V23)
-   - Бюджет секция (месечен Z)
+   - Бюджет секция (месечен Z) — V39: винаги рендерира бар + hint
    - Графики (SVG): седмична, месечна, по дни
    - Текстови отчети: седмичен, месечен, TSV таблица
    
    Зарежда се ПРЕДИ app.js в index.html.
-   Всички зависимости от app.js (state, fmtGBP, weekSummary, ...)
-   са достъпни при извикване (runtime), не при дефиниция.
    ============================================================ */
 
 /* --- V23: Топ 5 категории --- */
@@ -58,25 +56,18 @@ function renderTopCategories(y, m) {
   </div>`;
 }
 
-/* --- Budget section --- */
+/* --- Budget section (V39: винаги рендерира бар + hint, за inline update) --- */
 function renderBudgetSection(y, m, s) {
   const expBudget = getBudget(y, m, 'expense');
   const hasAny = expBudget > 0;
 
-  function bar(actual, budget) {
-    if (budget <= 0) return '';
-    const pct = Math.min(100, (actual / budget) * 100);
-    const over = actual > budget;
-    const warn = !over && actual > budget * 0.8;
-    const color = over ? 'var(--expense,#dc2626)' : warn ? '#d97706' : 'var(--income,#16a34a)';
-    return `<div style="margin-top:6px">
-      <div style="height:8px;background:var(--border,#e5e7eb);border-radius:4px;overflow:hidden">
-        <div style="height:100%;width:${pct}%;background:${color};transition:width 0.2s"></div>
-      </div>
-      <div style="font-size:11px;margin-top:2px;color:${color};font-weight:600">
-        ${over ? `Над бюджет с ${fmtGBP(actual - budget)}` : `Остават ${fmtGBP(budget - actual)}`}
-      </div>
-    </div>`;
+  let pct = 0, color = '', text = '';
+  if (hasAny) {
+    pct = Math.min(100, (s.expense / expBudget) * 100);
+    const over = s.expense > expBudget;
+    const warn = !over && s.expense > expBudget * 0.8;
+    color = over ? 'var(--expense,#dc2626)' : warn ? '#d97706' : 'var(--income,#16a34a)';
+    text = over ? `Над бюджет с ${fmtGBP(s.expense - expBudget)}` : `Остават ${fmtGBP(expBudget - s.expense)}`;
   }
 
   function budgetInput(type, val, label) {
@@ -91,10 +82,15 @@ function renderBudgetSection(y, m, s) {
     <div style="display:grid;gap:10px">
       <div>
         ${budgetInput('expense', expBudget, 'Разходи')}
-        ${bar(s.expense, expBudget)}
+        <div style="margin-top:6px">
+          <div style="height:8px;background:var(--border,#e5e7eb);border-radius:4px;overflow:hidden">
+            <div class="budget-bar-fill" style="height:100%;width:${pct}%;background:${color};transition:width 0.2s"></div>
+          </div>
+          <div class="budget-bar-text" style="font-size:11px;margin-top:2px;color:${color};font-weight:600">${text}</div>
+        </div>
       </div>
     </div>
-    ${!hasAny ? '<div class="report-note" style="margin-top:8px">Задай бюджет, за да видиш колко остава до края на месеца. Сравнява се с реалните разходи (вкл. сметки) и разпределените ръчни разходи.</div>' : ''}
+    <div class="report-note budget-empty-hint" style="margin-top:8px;${hasAny ? 'display:none' : ''}">Задай бюджет, за да видиш колко остава до края на месеца. Сравнява се с реалните разходи (вкл. сметки) и разпределените ръчни разходи.</div>
   </div>`;
 }
 
@@ -329,7 +325,6 @@ function renderWeeklyChart(s) {
   const items = [
     { label: 'Прих.', value: s.income, color: 'var(--income)' },
     { label: 'Разх.', value: s.expense, color: 'var(--expense)' },
-    /* V37: зелен за положителен резултат */
     { label: 'Рез.', value: s.net, color: s.net < 0 ? 'var(--expense)' : 'var(--income)' }
   ];
   const hasData = items.some(it => Math.abs(it.value) > 0.005);
