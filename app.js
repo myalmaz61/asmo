@@ -965,6 +965,9 @@ function renderWeekView() {
     const d = addDays(start, i), ds = ymd(d), sum = daySummary(ds);
     const isMonday = d.getDay() === 1, isToday = ds === ymd(new Date());
     const hasAny = sum.income > 0.005 || sum.expense > 0.005;
+    /* V36: брой транзакции за деня */
+    const txCount = txForDate(ds).length;
+    const txCountLabel = txCount > 0 ? ` · ${txCount} ${txCount === 1 ? 'запис' : 'записа'}` : '';
     let totalsHtml = '';
     if (sum.income > 0.005) totalsHtml += `<span class="t-in">+${fmtGBP(sum.income)}</span>`;
     if (sum.expense > 0.005) totalsHtml += `<span class="t-out">−${fmtGBP(sum.expense)}</span>`;
@@ -981,7 +984,7 @@ function renderWeekView() {
       <button class="day-card ${isToday?'today':''} ${isMonday?'monday':''}" data-action="open-day" data-date="${ds}">
         <div class="day-header">
           <span class="day-name">${DAYS_FULL[d.getDay()]}</span>
-          <span class="day-date">${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}</span>
+          <span class="day-date">${d.getDate()} ${MONTHS[d.getMonth()].slice(0,3)}${txCountLabel}</span>
         </div>
         <div class="day-totals">${totalsHtml}</div>
       </button>`;
