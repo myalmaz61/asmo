@@ -1,5 +1,5 @@
 /* ============================================================
-   app.js — V40
+   app.js — V41
 
    Част от кода е извадена в app-charts.js:
    - Топ 5 категории, Бюджет, Графики, Текстови отчети
@@ -7,6 +7,7 @@
    app-charts.js трябва да се зареди ПРЕДИ app.js.
 
    V40: B2 — Търсене в шаблони (име, категория, бележка, сума).
+   V41: B3 — По-добри празни състояния (0 сметки → CTA, архив, записи, седмица).
    ============================================================ */
 
 const STORAGE_KEY = 'moqt-otchet-v1';
@@ -636,6 +637,11 @@ function renderWeekView() {
   const s = weekSummary(start);
   const prevS = weekSummary(addDays(start, -7));
   const netClass = s.net > 0.005 ? 'pos' : (s.net < -0.005 ? 'neg' : 'zero');
+  /* V41: B3 — банер, когато цялата седмица е празна */
+  const allEmpty = s.income < 0.005 && s.expense < 0.005 && s.rawExpense < 0.005;
+  const emptyHint = allEmpty
+    ? `<div class="report-note" style="margin:0 0 10px;text-align:center;padding:10px;background:var(--card,#fff);border-radius:8px;border:1px solid var(--border,#d0d7de)">👋 Няма записи за тази седмица. Докосни ден, за да добавиш първия.</div>`
+    : '';
   let daysHtml = '';
   for (let i = 0; i < 7; i++) {
     const d = addDays(start, i), ds = ymd(d), sum = daySummary(ds);
@@ -671,6 +677,7 @@ function renderWeekView() {
       <button data-action="next-week">▶</button>
       ${todayBtnHtml(isThisWeek())}
     </div>
+    ${emptyHint}
     <div class="summary-grid">
       ${sumCardHtml('Приходи', fmtGBP(s.income), 'in', deltaHtml(s.income, prevS.income, false))}
       ${sumCardHtml('Разходи', fmtGBP(s.expense), 'out', deltaHtml(s.expense, prevS.expense, true))}
@@ -682,9 +689,16 @@ function renderWeekView() {
 function renderBillsView() {
   const y = currentMonthStart.getFullYear(), m = currentMonthStart.getMonth();
   const key = monthKey(y, m);
+  const hasBills = state.bills.length > 0;
   let listHtml = '';
-  if (!state.bills.length) {
-    listHtml = '<div class="empty">Все още няма сметки. Добави първата.</div>';
+  if (!hasBills) {
+    /* V41: B3 — голямо празно състояние с CTA */
+    listHtml = `<div class="empty-state" style="text-align:center;padding:32px 16px;border:1px dashed var(--border,#d0d7de);border-radius:12px;background:var(--card,#fff)">
+      <div style="font-size:48px;line-height:1;margin-bottom:8px">🧾</div>
+      <h3 style="margin:0 0 6px;font-size:17px">Нямаш сметки още</h3>
+      <p style="margin:0 0 16px;font-size:14px;color:var(--muted,#6b7280);line-height:1.5">Добави първата си сметка, за да видиш колко трябва да отделяш всеки работен ден.</p>
+      <button class="btn-primary" data-action="add-bill">+ Добави първата сметка</button>
+    </div>`;
   } else {
     state.bills.forEach(b => {
       const actualVal = b.actuals && b.actuals[key] != null ? b.actuals[key] : '';
@@ -714,8 +728,8 @@ function renderBillsView() {
       ${todayBtnHtml(isThisMonth())}
     </div>
     <div class="bill-list">${listHtml}</div>
-    <button class="btn-primary" data-action="add-bill">+ Добави сметка</button>
-    <div class="month-total">Общо сметки за ${MONTHS[m]}: <strong>${fmtGBP(total)}</strong></div>`;
+    ${hasBills ? `<button class="btn-primary" data-action="add-bill">+ Добави сметка</button>
+    <div class="month-total">Общо сметки за ${MONTHS[m]}: <strong>${fmtGBP(total)}</strong></div>` : ''}`;
 }
 
 function updateBillsView() {
@@ -868,7 +882,13 @@ function renderArchiveView() {
   const keys = Array.from(monthsSet).sort().reverse();
 
   if (!keys.length) {
-    return '<div class="empty">Все още няма данни за архив.<br>Добави първия си запис от таб „Седмица".</div>';
+    /* V41: B3 — голямо празно състояние с CTA */
+    return `<div class="empty-state" style="text-align:center;padding:32px 16px;border:1px dashed var(--border,#d0d7de);border-radius:12px;background:var(--card,#fff)">
+      <div style="font-size:48px;line-height:1;margin-bottom:8px">📊</div>
+      <h3 style="margin:0 0 6px;font-size:17px">Архивът е празен</h3>
+      <p style="margin:0 0 16px;font-size:14px;color:var(--muted,#6b7280);line-height:1.5">Още няма записи. Добави първия си запис, за да започнеш да виждаш месечните отчети.</p>
+      <button class="btn-primary" data-action="go-to-week">📅 Към „Седмица"</button>
+    </div>`;
   }
 
   let totalIncome = 0, totalExpense = 0;
@@ -1090,7 +1110,22 @@ function renderLogView() {
     });
 
     if (!filtered.length) {
-      html = '<div class="empty">Няма записи за този месец.</div>';
+      /* V41: B3 — разграничаване: празен месец vs. филтър без съвпадения */
+      if (currentLogType === 'all' || baseTx.length === 0) {
+        html = `<div class="empty-state" style="text-align:center;padding:32px 16px;border:1px dashed var(--border,#d0d7de);border-radius:12px;background:var(--card,#fff)">
+          <div style="font-size:48px;line-height:1;margin-bottom:8px">📋</div>
+          <h3 style="margin:0 0 6px;font-size:17px">Няма записи за ${MONTHS[m]} ${y}</h3>
+          <p style="margin:0 0 16px;font-size:14px;color:var(--muted,#6b7280);line-height:1.5">Избери друг месец, или добави запис от таб „Седмица".</p>
+          <button class="btn-primary" data-action="go-to-week">📅 Към „Седмица"</button>
+        </div>`;
+      } else {
+        const typeWord = currentLogType === 'income' ? 'приходи' : 'разходи';
+        html = `<div class="empty-state" style="text-align:center;padding:24px 16px;border:1px dashed var(--border,#d0d7de);border-radius:12px;background:var(--card,#fff)">
+          <div style="font-size:36px;line-height:1;margin-bottom:6px">🔍</div>
+          <h3 style="margin:0 0 4px;font-size:15px">Няма ${typeWord} за ${MONTHS[m]}</h3>
+          <p style="margin:0;font-size:13px;color:var(--muted,#6b7280);line-height:1.5">Има други записи — превключи на „Всички".</p>
+        </div>`;
+      }
     }
   }
 
@@ -1513,6 +1548,13 @@ document.addEventListener('click', e => {
     currentWeekStart = mondayOf(new Date());
     const now = new Date();
     currentMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    pendingAnim = 'fade';
+    render();
+  }
+  /* V41: B3 — нов action „Към Седмица" (без смяна на периода) */
+  else if (action === 'go-to-week') {
+    haptic(10);
+    currentView = 'week';
     pendingAnim = 'fade';
     render();
   }
