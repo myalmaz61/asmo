@@ -1,10 +1,12 @@
 /* ============================================================
-   app.js — V39
-   
+   app.js — V40
+
    Част от кода е извадена в app-charts.js:
    - Топ 5 категории, Бюджет, Графики, Текстови отчети
-   
+
    app-charts.js трябва да се зареди ПРЕДИ app.js.
+
+   V40: B2 — Търсене в шаблони (име, категория, бележка, сума).
    ============================================================ */
 
 const STORAGE_KEY = 'moqt-otchet-v1';
@@ -262,6 +264,7 @@ let textExportState = { open: false, text: '', title: '' };
 let lastDeleted = null;
 let toastTimer = null;
 let pendingAnim = null;
+let templateSearch = '';
 
 function migrateState(s) {
   s.bills = s.bills || [];
@@ -1115,10 +1118,12 @@ function renderLogView() {
 
 /* --- Modal --- */
 function openDay(dateStr) {
+  templateSearch = '';
   modalState = { open: true, date: dateStr, type: 'expense', editId: null, pendingFill: null };
   renderModal();
 }
 function closeModal() {
+  templateSearch = '';
   modalState.open = false;
   modalState.editId = null;
   modalState.pendingFill = null;
@@ -1129,6 +1134,7 @@ function closeModal() {
 function startEdit(id) {
   const tx = txById(id);
   if (!tx) return;
+  templateSearch = '';
   modalState.open = true;
   modalState.date = tx.date;
   modalState.type = (tx.type === 'income') ? 'income' : 'expense';
@@ -1136,30 +1142,70 @@ function startEdit(id) {
   modalState.pendingFill = null;
   renderModal();
 }
+
+/* --- V40: B2 — Търсене в шаблони --- */
+function templateItemHtml(t) {
+  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;font-size:13px">
+    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+      <strong>${escapeHtml(t.name)}</strong>
+      <span style="color:var(--muted)">· ${fmtGBP(t.amount)}${t.dayOfMonth ? ` · ден ${t.dayOfMonth}` : ''}</span>
+    </span>
+    <button type="button" class="btn-small" data-action="apply-template" data-id="${t.id}">Приложи</button>
+    <button type="button" class="btn-icon danger" data-action="delete-template" data-id="${t.id}" title="Изтрий">✕</button>
+  </div>`;
+}
+
+function filterTemplates(q) {
+  const templates = state.templates || [];
+  const raw = (q || '').trim();
+  if (!raw) return templates;
+  const qLower = raw.toLowerCase();
+  return templates.filter(t =>
+    (t.name || '').toLowerCase().includes(qLower) ||
+    (t.category || '').toLowerCase().includes(qLower) ||
+    (t.note || '').toLowerCase().includes(qLower) ||
+    amountMatchesQuery(t.amount, raw));
+}
+
+function templateListHtml() {
+  const raw = templateSearch.trim();
+  const filtered = filterTemplates(templateSearch);
+  if (!filtered.length) {
+    return `<div class="report-note" style="margin:6px 0">Няма шаблони за <strong>„${escapeHtml(raw)}"</strong>.</div>`;
+  }
+  return filtered.map(templateItemHtml).join('');
+}
+
+function updateTemplatesList() {
+  const clearBtn = document.getElementById('tpl-search-clear');
+  if (clearBtn) clearBtn.style.display = templateSearch ? '' : 'none';
+  const list = document.getElementById('templates-list');
+  if (!list) return;
+  list.innerHTML = templateListHtml();
+}
+
 function renderTemplatesSection() {
   const templates = state.templates || [];
-  let inner;
   if (!templates.length) {
-    inner = `<div style="padding:10px;border:1px dashed var(--border);border-radius:6px;text-align:center;font-size:13px;color:var(--muted)">
-      🔁 Няма шаблони.<br>Запази текущата форма, за да я преизползваш.
-      <div style="margin-top:8px"><button type="button" class="btn-small" data-action="save-template">💾 Запази като шаблон</button></div>
+    return `<div id="templates-section" style="margin-top:12px">
+      <h3 style="margin:0 0 6px">🔁 Шаблони</h3>
+      <div style="padding:10px;border:1px dashed var(--border);border-radius:6px;text-align:center;font-size:13px;color:var(--muted)">
+        🔁 Няма шаблони.<br>Запази текущата форма, за да я преизползваш.
+        <div style="margin-top:8px"><button type="button" class="btn-small" data-action="save-template">💾 Запази като шаблон</button></div>
+      </div>
     </div>`;
-  } else {
-    const items = templates.map(t => `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;margin-bottom:6px;font-size:13px">
-      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-        <strong>${escapeHtml(t.name)}</strong>
-        <span style="color:var(--muted)">· ${fmtGBP(t.amount)}${t.dayOfMonth ? ` · ден ${t.dayOfMonth}` : ''}</span>
-      </span>
-      <button type="button" class="btn-small" data-action="apply-template" data-id="${t.id}">Приложи</button>
-      <button type="button" class="btn-icon danger" data-action="delete-template" data-id="${t.id}" title="Изтрий">✕</button>
-    </div>`).join('');
-    inner = items + `<button type="button" class="btn-small" data-action="save-template" style="margin-top:4px">💾 Запази текущата форма като шаблон</button>`;
   }
   return `<div id="templates-section" style="margin-top:12px">
     <h3 style="margin:0 0 6px">🔁 Шаблони</h3>
-    ${inner}
+    <div style="display:flex;gap:6px;margin-bottom:6px;align-items:center">
+      <input type="text" id="tpl-search" value="${escapeHtml(templateSearch)}" placeholder="🔍 Търси шаблон…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" style="flex:1;padding:8px 10px;border-radius:6px;border:1px solid var(--border,#d0d7de);background:var(--input-bg,#fafafa);color:inherit;font-size:13px;min-width:0">
+      <button type="button" class="btn-icon" id="tpl-search-clear" data-action="clear-tpl-search" title="Изчисти търсенето" aria-label="Изчисти търсенето" style="${templateSearch ? '' : 'display:none'}">✕</button>
+    </div>
+    <div id="templates-list">${templateListHtml()}</div>
+    <button type="button" class="btn-small" data-action="save-template" style="margin-top:4px">💾 Запази текущата форма като шаблон</button>
   </div>`;
 }
+
 function applyTemplate(id) {
   const t = state.templates.find(x => x.id === id);
   if (!t) return;
@@ -1515,6 +1561,12 @@ document.addEventListener('click', e => {
     const inp = document.getElementById('log-search');
     if (inp) inp.focus();
   }
+  else if (action === 'clear-tpl-search') {
+    templateSearch = '';
+    const inp = document.getElementById('tpl-search');
+    if (inp) { inp.value = ''; inp.focus(); }
+    updateTemplatesList();
+  }
   else if (action === 'toggle-log-date-filter') {
     logDateFilterOpen = !logDateFilterOpen;
     pendingAnim = 'fade';
@@ -1618,6 +1670,11 @@ document.addEventListener('input', e => {
       inp.focus();
       try { inp.setSelectionRange(selStart, selEnd); } catch(_) {}
     }
+    return;
+  }
+  if (e.target.id === 'tpl-search') {
+    templateSearch = e.target.value;
+    updateTemplatesList();
     return;
   }
   if (e.target.name === 'category' && e.target.closest && e.target.closest('#add-tx-form')) {
