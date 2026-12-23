@@ -1,5 +1,5 @@
 /* ============================================================
-   app.js — V38 (splitнат)
+   app.js — V39
    
    Част от кода е извадена в app-charts.js:
    - Топ 5 категории, Бюджет, Графики, Текстови отчети
@@ -328,6 +328,36 @@ function setBudget(y, m, type, val) {
   else state.budgets[key][type] = Math.round(Number(val) * 100) / 100;
   if (Object.keys(state.budgets[key]).length === 0) delete state.budgets[key];
   saveState();
+}
+
+/* V39: inline update на budget бара (без render → фокусът остава в input) */
+function updateBudgetBar(y, m) {
+  const s = monthSummary(y, m);
+  const expBudget = getBudget(y, m, 'expense');
+  const bar = document.querySelector('.budget-bar-fill');
+  const txt = document.querySelector('.budget-bar-text');
+  const hint = document.querySelector('.budget-empty-hint');
+  if (!bar || !txt) return;
+
+  if (expBudget <= 0) {
+    bar.style.width = '0%';
+    bar.style.background = '';
+    txt.textContent = '';
+    txt.style.color = '';
+  } else {
+    const pct = Math.min(100, (s.expense / expBudget) * 100);
+    const over = s.expense > expBudget;
+    const warn = !over && s.expense > expBudget * 0.8;
+    const color = over ? 'var(--expense,#dc2626)' : warn ? '#d97706' : 'var(--income,#16a34a)';
+    bar.style.width = pct + '%';
+    bar.style.background = color;
+    txt.textContent = over ? `Над бюджет с ${fmtGBP(s.expense - expBudget)}` : `Остават ${fmtGBP(expBudget - s.expense)}`;
+    txt.style.color = color;
+  }
+
+  if (hint) {
+    hint.style.display = expBudget > 0 ? 'none' : '';
+  }
 }
 
 /* --- Date comparison helpers --- */
@@ -1364,6 +1394,16 @@ function showUndoToast(kind, item, message) {
   toast.classList.add('show');
   toastTimer = setTimeout(() => { hideUndoToast(); }, 5000);
 }
+/* V39: info toast — без бутон, 2 сек */
+function showInfoToast(message) {
+  if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+  lastDeleted = null;
+  const toast = document.getElementById('undo-toast');
+  if (!toast) return;
+  toast.innerHTML = `<span class="undo-toast-text">${escapeHtml(message)}</span>`;
+  toast.classList.add('show');
+  toastTimer = setTimeout(() => { hideUndoToast(); }, 2000);
+}
 function hideUndoToast() {
   if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
   const toast = document.getElementById('undo-toast');
@@ -1613,13 +1653,14 @@ document.addEventListener('change', e => {
     render();
     return;
   }
+  /* V39: budget — inline update (без render → фокусът остава) */
   if (e.target.dataset && e.target.dataset.budget) {
     const y = Number(e.target.dataset.y);
     const m = Number(e.target.dataset.m);
     const type = e.target.dataset.budget;
     const v = e.target.value;
     setBudget(y, m, type, v === '' ? null : parseFloat(v));
-    render();
+    updateBudgetBar(y, m);
     return;
   }
   const card = e.target.closest('.bill-card');
@@ -1668,6 +1709,9 @@ document.addEventListener('submit', e => {
     saveState();
     modalState.editId = null;
     haptic(15);
+    /* V39: info toast при редакция */
+    const editSign = tx.type === 'income' ? '+' : '−';
+    showInfoToast(`✅ Записано · ${tx.category} ${editSign}${fmtGBP(amount)}`);
     if (newDate !== oldDate) {
       closeModal();
     } else {
@@ -1688,6 +1732,10 @@ document.addEventListener('submit', e => {
   if (category) updateRecentCategory(modalState.type, category);
   saveState();
   haptic(15);
+  /* V39: info toast при добавяне */
+  const addCat = category || TX_LABELS[modalState.type];
+  const addSign = modalState.type === 'income' ? '+' : '−';
+  showInfoToast(`✅ Добавено · ${addCat} ${addSign}${fmtGBP(amount)}`);
   e.target.querySelector('[name="amount"]').value = '';
   e.target.querySelector('[name="category"]').value = '';
   e.target.querySelector('[name="note"]').value = '';
