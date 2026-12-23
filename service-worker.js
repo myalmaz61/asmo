@@ -1,4 +1,4 @@
-const CACHE_NAME = 'moqt-otchet-v40';
+const CACHE_NAME = 'moqt-otchet-v41';
 const ASSETS = [
   './',
   './index.html',
