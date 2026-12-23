@@ -1,5 +1,5 @@
 /* ============================================================
-   app.js — V41
+   app.js — V42
 
    Част от кода е извадена в app-charts.js:
    - Топ 5 категории, Бюджет, Графики, Текстови отчети
@@ -8,11 +8,13 @@
 
    V40: B2 — Търсене в шаблони (име, категория, бележка, сума).
    V41: B3 — По-добри празни състояния (0 сметки → CTA, архив, записи, седмица).
+   V42: B4 — Long-press на FAB за бързо добавяне за днес.
    ============================================================ */
 
 const STORAGE_KEY = 'moqt-otchet-v1';
 const THEME_KEY = 'moqt-otchet-theme';
 const HAPTICS_KEY = 'moqt-otchet-haptics';
+const FAB_LONG_PRESS_MS = 600;
 const MONTHS = ['януари','февруари','март','април','май','юни','юли','август','септември','октомври','ноември','декември'];
 const DAYS_FULL = ['неделя','понеделник','вторник','сряда','четвъртък','петък','събота'];
 const DAYS_SHORT = ['нд','пн','вт','ср','чт','пт','сб'];
@@ -266,6 +268,10 @@ let lastDeleted = null;
 let toastTimer = null;
 let pendingAnim = null;
 let templateSearch = '';
+/* V42: B4 — long-press на FAB */
+let fabLongPressTimer = null;
+let fabLongPressed = false;
+let fabDownX = 0, fabDownY = 0;
 
 function migrateState(s) {
   s.bills = s.bills || [];
@@ -637,7 +643,6 @@ function renderWeekView() {
   const s = weekSummary(start);
   const prevS = weekSummary(addDays(start, -7));
   const netClass = s.net > 0.005 ? 'pos' : (s.net < -0.005 ? 'neg' : 'zero');
-  /* V41: B3 — банер, когато цялата седмица е празна */
   const allEmpty = s.income < 0.005 && s.expense < 0.005 && s.rawExpense < 0.005;
   const emptyHint = allEmpty
     ? `<div class="report-note" style="margin:0 0 10px;text-align:center;padding:10px;background:var(--card,#fff);border-radius:8px;border:1px solid var(--border,#d0d7de)">👋 Няма записи за тази седмица. Докосни ден, за да добавиш първия.</div>`
@@ -692,7 +697,6 @@ function renderBillsView() {
   const hasBills = state.bills.length > 0;
   let listHtml = '';
   if (!hasBills) {
-    /* V41: B3 — голямо празно състояние с CTA */
     listHtml = `<div class="empty-state" style="text-align:center;padding:32px 16px;border:1px dashed var(--border,#d0d7de);border-radius:12px;background:var(--card,#fff)">
       <div style="font-size:48px;line-height:1;margin-bottom:8px">🧾</div>
       <h3 style="margin:0 0 6px;font-size:17px">Нямаш сметки още</h3>
@@ -882,7 +886,6 @@ function renderArchiveView() {
   const keys = Array.from(monthsSet).sort().reverse();
 
   if (!keys.length) {
-    /* V41: B3 — голямо празно състояние с CTA */
     return `<div class="empty-state" style="text-align:center;padding:32px 16px;border:1px dashed var(--border,#d0d7de);border-radius:12px;background:var(--card,#fff)">
       <div style="font-size:48px;line-height:1;margin-bottom:8px">📊</div>
       <h3 style="margin:0 0 6px;font-size:17px">Архивът е празен</h3>
@@ -1110,7 +1113,6 @@ function renderLogView() {
     });
 
     if (!filtered.length) {
-      /* V41: B3 — разграничаване: празен месец vs. филтър без съвпадения */
       if (currentLogType === 'all' || baseTx.length === 0) {
         html = `<div class="empty-state" style="text-align:center;padding:32px 16px;border:1px dashed var(--border,#d0d7de);border-radius:12px;background:var(--card,#fff)">
           <div style="font-size:48px;line-height:1;margin-bottom:8px">📋</div>
@@ -1510,8 +1512,25 @@ function performUndo() {
   render();
 }
 
+/* --- V42: B4 — Бързо добавяне за днес (long-press на FAB) --- */
+function doQuickAddToday() {
+  const today = new Date();
+  currentWeekStart = mondayOf(today);
+  currentMonthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  currentView = 'week';
+  pendingAnim = 'fade';
+  render();
+  openDay(ymd(today));
+}
+
 /* --- Event delegation --- */
 document.addEventListener('click', e => {
+  /* V42: B4 — прихвани click след long-press на FAB (иначе би попаднал на modal backdrop) */
+  if (fabLongPressed) {
+    fabLongPressed = false;
+    e.preventDefault();
+    return;
+  }
   if (e.target.id === 'theme-toggle' || e.target.closest('#theme-toggle')) { toggleTheme(); return; }
   if (e.target.id === 'haptics-toggle' || e.target.closest('#haptics-toggle')) { toggleHaptics(); return; }
 
@@ -1551,7 +1570,6 @@ document.addEventListener('click', e => {
     pendingAnim = 'fade';
     render();
   }
-  /* V41: B3 — нов action „Към Седмица" (без смяна на периода) */
   else if (action === 'go-to-week') {
     haptic(10);
     currentView = 'week';
@@ -1752,7 +1770,6 @@ document.addEventListener('change', e => {
     render();
     return;
   }
-  /* V39: budget — inline update (без render → фокусът остава) */
   if (e.target.dataset && e.target.dataset.budget) {
     const y = Number(e.target.dataset.y);
     const m = Number(e.target.dataset.m);
@@ -1808,7 +1825,6 @@ document.addEventListener('submit', e => {
     saveState();
     modalState.editId = null;
     haptic(15);
-    /* V39: info toast при редакция */
     const editSign = tx.type === 'income' ? '+' : '−';
     showInfoToast(`✅ Записано · ${tx.category} ${editSign}${fmtGBP(amount)}`);
     if (newDate !== oldDate) {
@@ -1831,7 +1847,6 @@ document.addEventListener('submit', e => {
   if (category) updateRecentCategory(modalState.type, category);
   saveState();
   haptic(15);
-  /* V39: info toast при добавяне */
   const addCat = category || TX_LABELS[modalState.type];
   const addSign = modalState.type === 'income' ? '+' : '−';
   showInfoToast(`✅ Добавено · ${addCat} ${addSign}${fmtGBP(amount)}`);
@@ -1840,6 +1855,51 @@ document.addEventListener('submit', e => {
   e.target.querySelector('[name="note"]').value = '';
   renderModal();
   render();
+});
+
+/* --- V42: B4 — Long-press на FAB (pointer events) --- */
+document.addEventListener('pointerdown', e => {
+  fabLongPressed = false;
+  const fab = e.target && e.target.closest && e.target.closest('#fab-today');
+  if (!fab || !fab.classList.contains('show')) return;
+  fabDownX = e.clientX;
+  fabDownY = e.clientY;
+  fabLongPressTimer = setTimeout(() => {
+    fabLongPressTimer = null;
+    fabLongPressed = true;
+    haptic(25);
+    doQuickAddToday();
+  }, FAB_LONG_PRESS_MS);
+}, { passive: true });
+
+document.addEventListener('pointermove', e => {
+  if (!fabLongPressTimer) return;
+  const dx = e.clientX - fabDownX;
+  const dy = e.clientY - fabDownY;
+  if (Math.abs(dx) > 15 || Math.abs(dy) > 15) {
+    clearTimeout(fabLongPressTimer);
+    fabLongPressTimer = null;
+  }
+}, { passive: true });
+
+document.addEventListener('pointerup', () => {
+  if (fabLongPressTimer) {
+    clearTimeout(fabLongPressTimer);
+    fabLongPressTimer = null;
+  }
+}, { passive: true });
+
+document.addEventListener('pointercancel', () => {
+  if (fabLongPressTimer) {
+    clearTimeout(fabLongPressTimer);
+    fabLongPressTimer = null;
+  }
+}, { passive: true });
+
+document.addEventListener('contextmenu', e => {
+  if (e.target && e.target.closest && e.target.closest('#fab-today')) {
+    e.preventDefault();
+  }
 });
 
 /* --- Swipe navigation --- */
