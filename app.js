@@ -1,5 +1,5 @@
 /* ============================================================
-   app.js — V42
+   app.js — V43
 
    Част от кода е извадена в app-charts.js:
    - Топ 5 категории, Бюджет, Графики, Текстови отчети
@@ -9,6 +9,7 @@
    V40: B2 — Търсене в шаблони (име, категория, бележка, сума).
    V41: B3 — По-добри празни състояния (0 сметки → CTA, архив, записи, седмица).
    V42: B4 — Long-press на FAB за бързо добавяне за днес.
+   V43: B5 — Кеш за daySummary / weeklyExpensesTotal (performance).
    ============================================================ */
 
 const STORAGE_KEY = 'moqt-otchet-v1';
@@ -272,6 +273,13 @@ let templateSearch = '';
 let fabLongPressTimer = null;
 let fabLongPressed = false;
 let fabDownX = 0, fabDownY = 0;
+/* V43: B5 — кеш за daySummary / weeklyExpensesTotal */
+let _daySummaryCache = {};
+let _weeklyExpenseCache = {};
+function invalidateCaches() {
+  _daySummaryCache = {};
+  _weeklyExpenseCache = {};
+}
 
 function migrateState(s) {
   s.bills = s.bills || [];
@@ -316,7 +324,11 @@ function loadState() {
   } catch(e) {}
   return { version: 5, bills: [], transactions: [], budgets: {}, templates: [], recentCategories: { income: [], expense: [] } };
 }
-function saveState() { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  /* V43: B5 — инвалидирай кеша при всяка промяна */
+  invalidateCaches();
+}
 
 /* --- Helpers --- */
 function txById(id) { return state.transactions.find(t => t.id === id); }
@@ -432,9 +444,13 @@ function totalBillsForDate(dateStr) {
 function txForDate(dateStr) { return state.transactions.filter(t => t.date === dateStr); }
 function sumTx(dateStr, type) { return txForDate(dateStr).filter(t => t.type === type).reduce((s,t) => s + t.amount, 0); }
 
+/* V43: B5 — кеширан weeklyExpensesTotal */
 function weeklyExpensesTotal(weekStart) {
+  const key = ymd(weekStart);
+  if (_weeklyExpenseCache[key] !== undefined) return _weeklyExpenseCache[key];
   let total = 0;
   for (let i = 0; i < 7; i++) total += sumTx(ymd(addDays(weekStart, i)), 'expense');
+  _weeklyExpenseCache[key] = total;
   return total;
 }
 function distributedExpenseForDate(dateStr) {
@@ -450,13 +466,17 @@ function distributedExpenseForDate(dateStr) {
   return cents / 100;
 }
 
+/* V43: B5 — кеширан daySummary */
 function daySummary(dateStr) {
+  if (_daySummaryCache[dateStr]) return _daySummaryCache[dateStr];
   const income = sumTx(dateStr, 'income');
   const rawExpense = sumTx(dateStr, 'expense');
   const distributedExpense = distributedExpenseForDate(dateStr);
   const bills = totalBillsForDate(dateStr);
   const expense = distributedExpense + bills;
-  return { income, rawExpense, distributedExpense, bills, expense, net: income - expense };
+  const result = { income, rawExpense, distributedExpense, bills, expense, net: income - expense };
+  _daySummaryCache[dateStr] = result;
+  return result;
 }
 function weekSummary(start) {
   let income = 0, rawExpense = 0, bills = 0, expense = 0;
@@ -1525,7 +1545,6 @@ function doQuickAddToday() {
 
 /* --- Event delegation --- */
 document.addEventListener('click', e => {
-  /* V42: B4 — прихвани click след long-press на FAB (иначе би попаднал на modal backdrop) */
   if (fabLongPressed) {
     fabLongPressed = false;
     e.preventDefault();
