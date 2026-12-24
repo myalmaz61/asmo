@@ -1,17 +1,19 @@
 /* ============================================================
-   app.js — V45
+   app.js — V46
 
-   Част от кода е извадена в app-charts.js:
-   - Топ 5 категории, Бюджет, Графики, Текстови отчети
+   Част от кода е извадена в:
+   - app-charts.js — Топ 5 категории, Бюджет, Графики, Текстови отчети
+   - app-export.js — CSV/JSON експорт/импорт, текстов export модал (V46 split)
 
-   app-charts.js трябва да се зареди ПРЕДИ app.js.
+   Script ред: app-charts.js → app-export.js → app.js
 
    V40: B2 — Търсене в шаблони (име, категория, бележка, сума).
-   V41: B3 — По-добри празни състояния (0 сметки → CTA, архив, записи, седмица).
+   V41: B3 — По-добри празни състояния.
    V42: B4 — Long-press на FAB за бързо добавяне за днес.
-   V43: B5 — Кеш за daySummary / weeklyExpensesTotal (performance).
-   V44: B6 — Sticky „Запази" в модала (винаги видим при скрол).
-   V45: A2 — Monday card с приходи + разходи → показва бележката.
+   V43: B5 — Кеш за daySummary / weeklyExpensesTotal.
+   V44: B6 — Sticky „Запази" в модала.
+   V45: A2 — Monday card с приходи + разходи → бележка.
+   V46: UX — Hero card „Резултат" + split → app-export.js
    ============================================================ */
 
 const STORAGE_KEY = 'moqt-otchet-v1';
@@ -66,14 +68,6 @@ function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
-function csvEscape(s) {
-  if (s == null) return '';
-  const str = String(s);
-  if (str.includes(',') || str.includes(';') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
-    return '"' + str.replace(/"/g, '""') + '"';
-  }
-  return str;
-}
 
 /* --- V27: съвпадение на сума с текстова заявка --- */
 function amountMatchesQuery(amount, rawQuery) {
@@ -82,16 +76,6 @@ function amountMatchesQuery(amount, rawQuery) {
   const norm = String(rawQuery).replace(/[\s£]/g, '').replace(/,/g, '.');
   if (!/^\d+(\.\d*)?$/.test(norm)) return false;
   return amount.toFixed(2).includes(norm);
-}
-
-/* --- V28: транслитерация BG → Latin --- */
-function transliterate(str) {
-  if (str == null) return '';
-  const map = {
-    'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sht','ъ':'a','ь':'y','ю':'yu','я':'ya',
-    'А':'A','Б':'B','В':'V','Г':'G','Д':'D','Е':'E','Ж':'Zh','З':'Z','И':'I','Й':'Y','К':'K','Л':'L','М':'M','Н':'N','О':'O','П':'P','Р':'R','С':'S','Т':'T','У':'U','Ф':'F','Х':'H','Ц':'Ts','Ч':'Ch','Ш':'Sh','Щ':'Sht','Ъ':'A','Ь':'Y','Ю':'Yu','Я':'Ya'
-  };
-  return String(str).replace(/[\u0400-\u04FF]/g, ch => map[ch] || ch);
 }
 
 /* --- V31: Theme (3-state: auto / light / dark) --- */
@@ -266,7 +250,6 @@ let currentLogDateFrom = '';
 let currentLogDateTo = '';
 let logDateFilterOpen = false;
 let modalState = { open: false, date: null, type: 'expense', editId: null, pendingFill: null };
-let textExportState = { open: false, text: '', title: '' };
 let lastDeleted = null;
 let toastTimer = null;
 let pendingAnim = null;
@@ -541,104 +524,39 @@ function billMetaHtml(bill, y, m) {
 }
 
 /* --- Comparison helpers --- */
+/* V46: делтите вече са с класове (за да може hero картата да ги увеличи) */
 function deltaHtml(current, previous, invert = false) {
   const prevAbs = Math.abs(previous);
   const currAbs = Math.abs(current);
   if (prevAbs < 0.005 && currAbs < 0.005) return '';
   if (prevAbs < 0.005) {
-    return `<div style="font-size:11px;font-weight:600;margin-top:2px;color:var(--muted,#6b7280)" title="Няма данни за предходния период">ново</div>`;
+    return `<div class="delta delta-new" title="Няма данни за предходния период">ново</div>`;
   }
   const diff = current - previous;
   if (Math.abs(diff) < 0.005) {
-    return `<div style="font-size:11px;font-weight:600;margin-top:2px;color:var(--muted,#6b7280)" title="Без промяна">= 0%</div>`;
+    return `<div class="delta delta-eq" title="Без промяна">= 0%</div>`;
   }
   const pct = (diff / prevAbs) * 100;
   const isUp = diff > 0;
   const isGood = invert ? !isUp : isUp;
   const arrow = isUp ? '↑' : '↓';
-  const color = isGood ? 'var(--income,#16a34a)' : 'var(--expense,#dc2626)';
   let pctStr;
   if (Math.abs(pct) > 999) pctStr = '>999%';
   else if (Math.abs(pct) < 0.05) pctStr = '≈0%';
   else pctStr = Math.abs(pct).toFixed(1) + '%';
   const absSign = isUp ? '+' : '−';
-  return `<div style="font-size:11px;font-weight:600;margin-top:2px;color:${color}" title="${absSign}${fmtGBP(Math.abs(diff))}">${arrow} ${pctStr}</div>`;
+  const cls = isGood ? 'delta-pos' : 'delta-neg';
+  return `<div class="delta ${cls}" title="${absSign}${fmtGBP(Math.abs(diff))}">${arrow} ${pctStr}</div>`;
 }
 
+/* V46: net картата получава клас 'net-hero' → full-width, голям font, първа */
 function sumCardHtml(label, valueHtml, valueClass, deltaHtmlStr) {
-  return `<div class="sum-card">
+  const isNet = /\bnet\b/.test(valueClass || '');
+  return `<div class="sum-card${isNet ? ' net-hero' : ''}">
     <div class="label">${label}</div>
     <div class="value ${valueClass}">${valueHtml}</div>
     ${deltaHtmlStr}
   </div>`;
-}
-
-/* --- Text export modal --- */
-function openTextExport(text, title) {
-  if (modalState.open) closeModal();
-  textExportState = { open: true, text, title: title || '📋 Текст за копиране' };
-  renderTextExportModal();
-}
-function closeTextExport() {
-  textExportState = { open: false, text: '', title: '' };
-  const m = document.getElementById('modal');
-  if (!m) return;
-  m.classList.add('hidden');
-  m.innerHTML = '';
-}
-function renderTextExportModal() {
-  const m = document.getElementById('modal');
-  m.classList.remove('hidden');
-  const title = textExportState.title || '📋 Текст за копиране';
-  m.innerHTML = `
-    <div class="modal-backdrop" data-action="close-text-export"></div>
-    <div class="modal-sheet">
-      <div class="modal-header">
-        <h2>${escapeHtml(title)}</h2>
-        <button class="btn-icon" data-action="close-text-export">✕</button>
-      </div>
-      <p style="font-size:13px;color:var(--muted,#6b7280);margin:0 0 8px">
-        Маркирай текста и го копирай, или натисни бутона по-долу.
-      </p>
-      <textarea id="text-export-area" readonly style="width:100%;min-height:300px;max-height:60vh;padding:10px;border-radius:8px;border:1px solid var(--border,#d0d7de);background:var(--card,#fff);color:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;box-sizing:border-box;resize:vertical">${escapeHtml(textExportState.text)}</textarea>
-      <button class="btn-primary" data-action="try-copy" style="margin-top:10px">📋 Копирай</button>
-      <div id="copy-status" style="font-size:13px;margin-top:8px;font-weight:600;min-height:18px"></div>
-    </div>`;
-  const ta = document.getElementById('text-export-area');
-  if (ta) {
-    ta.focus();
-    try { ta.select(); } catch(_) {}
-  }
-}
-async function tryCopyText() {
-  const status = document.getElementById('copy-status');
-  const setStatus = (msg, ok) => {
-    if (status) {
-      status.textContent = msg;
-      status.style.color = ok ? 'var(--income,#16a34a)' : 'var(--expense,#dc2626)';
-    }
-  };
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(textExportState.text);
-      setStatus('✅ Копирано в клипборда!', true);
-      haptic(15);
-      return;
-    }
-    throw new Error('no clipboard api');
-  } catch(e) {
-    const ta = document.getElementById('text-export-area');
-    if (!ta) { setStatus('Не може да се копира.', false); return; }
-    ta.focus();
-    try { ta.select(); } catch(_) {}
-    try {
-      const ok = document.execCommand('copy');
-      if (ok) { setStatus('✅ Копирано в клипборда!', true); haptic(15); }
-      else setStatus('Маркирай текста и го копирай ръчно.', false);
-    } catch(e2) {
-      setStatus('Маркирай текста и го копирай ръчно.', false);
-    }
-  }
 }
 
 /* --- Views --- */
@@ -1427,75 +1345,6 @@ function renderModal() {
         ${cancelBtn}
       </div>
     </div>`;
-}
-
-/* --- Export / Import --- */
-function exportJson() {
-  haptic(20);
-  const data = JSON.stringify(state, null, 2);
-  const blob = new Blob([data], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const today = ymd(new Date());
-  a.href = url;
-  a.download = `moqt-otchet-${today}.json`;
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-function exportCsv(delimiter = ',', translit = false) {
-  haptic(20);
-  const rows = [];
-  rows.push(['date','type','type_bg','category','amount','note'].join(delimiter));
-  const typeBg = translit
-    ? { income: 'Prihod', expense: 'Razhod' }
-    : { income: 'Приход', expense: 'Разход' };
-  const sorted = [...state.transactions].sort((a,b) => a.date.localeCompare(b.date));
-  sorted.forEach(t => {
-    const cat = translit ? transliterate(t.category || '') : (t.category || '');
-    const note = translit ? transliterate(t.note || '') : (t.note || '');
-    rows.push([
-      t.date,
-      t.type,
-      typeBg[t.type] || t.type,
-      csvEscape(cat),
-      Number(t.amount).toFixed(2),
-      csvEscape(note)
-    ].join(delimiter));
-  });
-  const csv = rows.join('\r\n');
-  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const today = ymd(new Date());
-  a.href = url;
-  let suffix;
-  if (translit) suffix = 'lat';
-  else if (delimiter === ';') suffix = 'bg';
-  else suffix = 'en';
-  a.download = `moqt-otchet-${today}-${suffix}.csv`;
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-function importJson(file) {
-  const reader = new FileReader();
-  reader.onload = e => {
-    try {
-      const data = JSON.parse(e.target.result);
-      if (!data || typeof data !== 'object' || !Array.isArray(data.transactions) || !Array.isArray(data.bills)) {
-        alert('Невалиден файл.'); return;
-      }
-      if (!confirm('Това ще замени всички текущи данни. Продължи?')) return;
-      migrateState(data);
-      state = data;
-      saveState();
-      haptic(20);
-      render();
-      alert('Готово! Данните са импортирани.');
-    } catch (err) {
-      alert('Грешка при четене на файла: ' + err.message);
-    }
-  };
-  reader.readAsText(file);
 }
 
 /* --- Undo toast --- */
