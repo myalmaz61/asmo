@@ -139,6 +139,31 @@ main#app.anim-fade           { animation: fadeIn .18s ease-out; }
 .sum-card .value.net.zero { color: var(--muted); }
 .sum-card.wide { grid-column: 1 / -1; }
 
+/* V38: Hero card за Резултат — full-width, голям font, визуално пръв */
+.sum-card.net-hero {
+  grid-column: 1 / -1;
+  order: -1;
+  padding: 20px 16px;
+  text-align: center;
+}
+.sum-card.net-hero .label {
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.sum-card.net-hero .value {
+  font-size: 32px;
+  line-height: 1.1;
+}
+.sum-card.net-hero .delta {
+  font-size: 13px;
+  margin-top: 6px;
+}
+/* V38: Delta класове (извадени от inline стилове, за да може hero да ги увеличи) */
+.delta { font-size: 11px; font-weight: 600; margin-top: 2px; }
+.delta-new, .delta-eq { color: var(--muted); }
+.delta-pos { color: var(--income); }
+.delta-neg { color: var(--expense); }
+
 .avg-daily {
   font-size: 13px;
   color: var(--muted);
