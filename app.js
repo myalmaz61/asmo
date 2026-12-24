@@ -1,5 +1,5 @@
 /* ============================================================
-   app.js — V44
+   app.js — V45
 
    Част от кода е извадена в app-charts.js:
    - Топ 5 категории, Бюджет, Графики, Текстови отчети
@@ -11,6 +11,7 @@
    V42: B4 — Long-press на FAB за бързо добавяне за днес.
    V43: B5 — Кеш за daySummary / weeklyExpensesTotal (performance).
    V44: B6 — Sticky „Запази" в модала (винаги видим при скрол).
+   V45: A2 — Monday card с приходи + разходи → показва бележката.
    ============================================================ */
 
 const STORAGE_KEY = 'moqt-otchet-v1';
@@ -682,6 +683,10 @@ function renderWeekView() {
       const dayNetClass = sum.net > 0.005 ? 'pos' : (sum.net < -0.005 ? 'neg' : 'zero');
       const netStr = `= ${sum.net > 0.005 ? '+' : ''}${fmtGBP(sum.net)}`;
       totalsHtml += `<span class="t-net ${dayNetClass}">${netStr}</span>`;
+      /* V45: A2 — Monday card с приходи + разходи → покажи бележката */
+      if (isMonday && sum.rawExpense > 0.005) {
+        totalsHtml += `<span class="t-raw-note">въведени: ${fmtGBP(sum.rawExpense)} → разпределени по вт–нд</span>`;
+      }
     } else if (sum.rawExpense > 0.005) {
       totalsHtml += `<span class="t-raw-note">въведени: ${fmtGBP(sum.rawExpense)} → разпределени по вт–нд</span>`;
     } else {
