@@ -1,5 +1,5 @@
 /* ============================================================
-   app.js — V43
+   app.js — V44
 
    Част от кода е извадена в app-charts.js:
    - Топ 5 категории, Бюджет, Графики, Текстови отчети
@@ -10,6 +10,7 @@
    V41: B3 — По-добри празни състояния (0 сметки → CTA, архив, записи, седмица).
    V42: B4 — Long-press на FAB за бързо добавяне за днес.
    V43: B5 — Кеш за daySummary / weeklyExpensesTotal (performance).
+   V44: B6 — Sticky „Запази" в модала (винаги видим при скрол).
    ============================================================ */
 
 const STORAGE_KEY = 'moqt-otchet-v1';
@@ -1390,6 +1391,8 @@ function renderModal() {
     ? `<div class="report-note" style="margin-top:4px">Редактираш запис. Смени датата, ако искаш да го преместиш.</div>`
     : '';
 
+  /* V44: B6 — Submit бутонът е в sticky footer, извън формата.
+     Скрит input type=submit във формата гарантира Enter → submit във всички браузъри. */
   m.innerHTML = `
     <div class="modal-backdrop" data-action="close-modal"></div>
     <div class="modal-sheet">
@@ -1409,12 +1412,15 @@ function renderModal() {
         <input type="text" name="category" placeholder="${placeholder}" list="cat-list" autocomplete="off" value="${formCategory}">
         <datalist id="cat-list">${catList}</datalist>
         <input type="text" name="note" placeholder="Бележка (по избор)" maxlength="200" autocomplete="off" value="${formNote}">
-        <button type="submit" class="btn-primary">${submitText}</button>
-        ${cancelBtn}
+        <input type="submit" style="display:none" value="" tabindex="-1" aria-hidden="true">
       </form>
       ${renderTemplatesSection()}
       ${editHint}
       ${breakdownHtml}
+      <div style="position:sticky;bottom:0;background:var(--card,#fff);padding:8px 0 4px;border-top:1px solid var(--border,#d0d7de);z-index:10;margin-top:8px">
+        <button type="submit" form="add-tx-form" class="btn-primary" style="width:100%">${submitText}</button>
+        ${cancelBtn}
+      </div>
     </div>`;
 }
 
