@@ -1,13 +1,15 @@
 /* ============================================================
-   app-charts.js — V39
-   
+   app-charts.js — V45
+
    Съдържа:
    - Топ 5 категории (V23)
    - Бюджет секция (месечен Z) — V39: винаги рендерира бар + hint
    - Графики (SVG): седмична, месечна, по дни
    - Текстови отчети: седмичен, месечен, TSV таблица
-   
+
    Зарежда се ПРЕДИ app.js в index.html.
+
+   V45: A1 — net === 0 → сив бар в седмичната графика.
    ============================================================ */
 
 /* --- V23: Топ 5 категории --- */
@@ -321,11 +323,13 @@ function renderDailyChart(y, m) {
   return `<div class="chart-wrap"><div class="chart-title">Графика по дни (въведени разходи)</div>${svgDailyBars(items)}</div>`;
 }
 
+/* V45: A1 — net === 0 → сив бар (вместо зелен) */
 function renderWeeklyChart(s) {
+  const netColor = s.net > 0.005 ? 'var(--income)' : (s.net < -0.005 ? 'var(--expense)' : '#9ca3af');
   const items = [
     { label: 'Прих.', value: s.income, color: 'var(--income)' },
     { label: 'Разх.', value: s.expense, color: 'var(--expense)' },
-    { label: 'Рез.', value: s.net, color: s.net < 0 ? 'var(--expense)' : 'var(--income)' }
+    { label: 'Рез.', value: s.net, color: netColor }
   ];
   const hasData = items.some(it => Math.abs(it.value) > 0.005);
   if (!hasData) {
