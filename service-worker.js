@@ -1,6 +1,6 @@
 /* ============================================================
-   service-worker.js — V47
-   CACHE_NAME = 'moqt-otchet-v47'
+   service-worker.js — V48
+   CACHE_NAME = 'moqt-otchet-v48'
 
    V47 промяна:
    - Stale-while-revalidate (SWR) стратегия
