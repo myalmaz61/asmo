@@ -1,5 +1,13 @@
 /* ============================================================
-   app.js — V46
+   app.js — V48
+
+   V48: IndexedDB (хибрид)
+   - IDB['moqt-otchet-db' / store 'kv' / key 'state'] = основно хранилище
+   - localStorage['moqt-otchet-v1'] = синхронен кеш + fallback
+   - saveState(): sync localStorage + fire-and-forget IDB
+   - loadStateAsync(): IDB → localStorage → default + миграция
+   - Boot: await loadStateAsync() → render()
+   - Бизнес логиката е НЕПРОМЕНЕНА.
 
    Част от кода е извадена в:
    - app-charts.js — Топ 5 категории, Бюджет, Графики, Текстови отчети
@@ -12,14 +20,20 @@
    V42: B4 — Long-press на FAB за бързо добавяне за днес.
    V43: B5 — Кеш за daySummary / weeklyExpensesTotal.
    V44: B6 — Sticky „Запази" в модала.
-   V45: A2 — Monday card с приходи + разходи → бележка.
+  45: A2 — Monday card с приходи + разходи → бележка.
    V46: UX — Hero card „Резултат" + split → app-export.js
+   V48: #21 — IndexedDB (хибрид, fire-and-forget от saveState)
    ============================================================ */
 
 const STORAGE_KEY = 'moqt-otchet-v1';
 const THEME_KEY = 'moqt-otchet-theme';
 const HAPTICS_KEY = 'moqt-otchet-haptics';
 const FAB_LONG_PRESS_MS = 600;
+/* V48: IndexedDB константи */
+const IDB_NAME = 'moqt-otchet-db';
+const IDB_STORE = 'kv';
+const IDB_KEY = 'state';
+
 const MONTHS = ['януари','февруари','март','април','май','юни','юли','август','септември','октомври','ноември','декември'];
 const DAYS_FULL = ['неделя','понеделник','вторник','сряда','четвъртък','петък','събота'];
 const DAYS_SHORT = ['нд','пн','вт','ср','чт','пт','сб'];
@@ -239,7 +253,10 @@ function initInstallPrompt() {
 }
 
 /* --- State --- */
-let state = loadState();
+/* V48: state се инициализира с emptyState(); реалните данни идват от
+   loadStateAsync() в boot. Дотогава state е празен (безопасно — handlers
+   не могат да се задействат преди boot да завърши). */
+let state = emptyState();
 let currentView = 'week';
 let currentWeekStart = mondayOf(new Date());
 let currentMonthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
@@ -295,23 +312,111 @@ function migrateState(s) {
   return migrated;
 }
 
-function loadState() {
+/* --- V48: IndexedDB wrapper (fire-and-forget от saveState) --- */
+let _idbPromise = null;
+
+function idbOpen() {
+  if (_idbPromise) return _idbPromise;
+  _idbPromise = new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) { reject(new Error('no indexedDB')); return; }
+    let req;
+    try { req = indexedDB.open(IDB_NAME, 1); }
+    catch(e) { reject(e); return; }
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('idb blocked'));
+  });
+  return _idbPromise;
+}
+
+async function idbGet(key) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const s = JSON.parse(raw);
-      const migrated = migrateState(s);
-      if (migrated) {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); } catch(e) {}
-      }
-      return s;
-    }
-  } catch(e) {}
+    const db = await idbOpen();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  } catch(e) { return undefined; }
+}
+
+async function idbSet(key, val) {
+  try {
+    const db = await idbOpen();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(val, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch(e) { return false; }
+}
+
+async function idbDel(key) {
+  try {
+    const db = await idbOpen();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch(e) { return false; }
+}
+
+function emptyState() {
   return { version: 5, bills: [], transactions: [], budgets: {}, templates: [], recentCategories: { income: [], expense: [] } };
 }
+
+async function loadStateAsync() {
+  let fromIdb = undefined;
+  let fromLs = null;
+
+  try { fromIdb = await idbGet(IDB_KEY); } catch(e) {}
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) fromLs = JSON.parse(raw);
+  } catch(e) {}
+
+  let chosen = null;
+  if (fromIdb && typeof fromIdb === 'object' &&
+      Array.isArray(fromIdb.transactions) && Array.isArray(fromIdb.bills)) {
+    chosen = fromIdb;
+  } else if (fromLs && typeof fromLs === 'object' &&
+             Array.isArray(fromLs.transactions) && Array.isArray(fromLs.bills)) {
+    chosen = fromLs;
+  }
+
+  if (!chosen) {
+    state = emptyState();
+    return false;
+  }
+
+  const migrated = migrateState(chosen);
+  state = chosen;
+
+  /* Синхронизирай двата storage-а */
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
+  if (migrated || !fromIdb) {
+    idbSet(IDB_KEY, state).catch(() => {});
+  }
+
+  return true;
+}
+
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  /* V43: B5 — инвалидирай кеша при всяка промяна */
+  /* 1) Синхронен localStorage (мигновено, за бърз boot) */
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e) {}
+  /* 2) Fire-and-forget IDB (не блокира) */
+  idbSet(IDB_KEY, state).catch(() => {});
+  /* 3) Инвалидирай кеша (V43: B5) */
   invalidateCaches();
 }
 
@@ -1876,10 +1981,15 @@ function swipePrev() {
 }
 
 /* --- Init --- */
-initTheme();
-initHaptics();
-initInstallPrompt();
-render();
+/* V48: boot е async — изчаква loadStateAsync() преди render() */
+(async function boot() {
+  initTheme();
+  initHaptics();
+  initInstallPrompt();
+  await loadStateAsync();
+  render();
+})();
+
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('service-worker.js').catch(() => {}));
 }
