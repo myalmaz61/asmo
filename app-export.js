@@ -1,5 +1,10 @@
 /* ============================================================
-   app-export.js — V46
+   app-export.js — V47
+
+   V47 промени:
+   - exportJson(): обвива данните в { schemaVersion, exportedAt, appVersion, data }
+   - importJson(): приема и стар (плосък) и нов (обвит) формат
+                  + предупреждение при schemaVersion > 5 (по-нова версия)
 
    Извадено от app.js (split V46):
    - CSV/JSON експорт/импорт
@@ -16,6 +21,10 @@
    - generateWeekReportText, generateMonthReportText,
      generateMonthTableTsv (от app-charts.js)
    ============================================================ */
+
+/* --- Версия на schema за backup файловете --- */
+const SCHEMA_VERSION = 5;
+const APP_VERSION = 'V47';
 
 /* --- V28: транслитерация BG → Latin --- */
 function transliterate(str) {
@@ -109,9 +118,17 @@ async function tryCopyText() {
 }
 
 /* --- Export / Import --- */
+
+/* V47: JSON експорт с schemaVersion метаданни */
 function exportJson() {
   haptic(20);
-  const data = JSON.stringify(state, null, 2);
+  const payload = {
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: new Date().toISOString(),
+    appVersion: APP_VERSION,
+    data: state
+  };
+  const data = JSON.stringify(payload, null, 2);
   const blob = new Blob([data], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -155,14 +172,52 @@ function exportCsv(delimiter = ',', translit = false) {
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/* V47: JSON импорт — приема стар (плосък) и нов (обвит) формат */
 function importJson(file) {
   const reader = new FileReader();
   reader.onload = e => {
     try {
-      const data = JSON.parse(e.target.result);
-      if (!data || typeof data !== 'object' || !Array.isArray(data.transactions) || !Array.isArray(data.bills)) {
+      const parsed = JSON.parse(e.target.result);
+      if (!parsed || typeof parsed !== 'object') {
         alert('Невалиден файл.'); return;
       }
+
+      let data, schemaVersion;
+
+      // Нов формат (V47+): { schemaVersion, exportedAt, appVersion, data }
+      if (
+        parsed.data && typeof parsed.data === 'object' &&
+        Array.isArray(parsed.data.transactions) &&
+        Array.isArray(parsed.data.bills)
+      ) {
+        data = parsed.data;
+        schemaVersion = (typeof parsed.schemaVersion === 'number')
+          ? parsed.schemaVersion
+          : null;
+      }
+      // Стар формат (V46 и по-рано): плосък state
+      else if (Array.isArray(parsed.transactions) && Array.isArray(parsed.bills)) {
+        data = parsed;
+        schemaVersion = null; // няма метаданни — приемаме го като валиден
+      }
+      // Невалиден
+      else {
+        alert('Невалиден файл.');
+        return;
+      }
+
+      // Предупреждение при по-нова версия
+      if (schemaVersion !== null && schemaVersion > SCHEMA_VERSION) {
+        const ok = confirm(
+          `⚠️ Този backup е от по-нова версия (schemaVersion ${schemaVersion}).\n` +
+          `Текущата версия поддържа до schemaVersion ${SCHEMA_VERSION}.\n` +
+          `Импортът може да не работи правилно.\n\n` +
+          `Продължи въпреки това?`
+        );
+        if (!ok) return;
+      }
+
       if (!confirm('Това ще замени всички текущи данни. Продължи?')) return;
       migrateState(data);
       state = data;
